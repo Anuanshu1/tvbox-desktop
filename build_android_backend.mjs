@@ -393,7 +393,42 @@ window.api = {
     resolve: wrap((url) => resolveRoomUrl(url)),
     health: wrap(() => getHealth()),
     probe: wrap((urls, options) => probeLines(Array.isArray(urls) ? urls : [], options ?? {})),
-    clearHealth: wrap(() => clearHealth())
+    clearHealth: wrap(() => clearHealth()),
+    epg: wrap((channelName) => getEpgForChannel(channelName))
+  },
+  webdav: {
+    put: wrap((jsonText) => webdavPut(jsonText)),
+    get: wrap(() => webdavGet())
+  },
+  remote: {
+    start: async () => {
+      try {
+        if (globalThis.AndroidHost && typeof globalThis.AndroidHost.startRemotePush === 'function') {
+          const url = String(globalThis.AndroidHost.startRemotePush() || '');
+          if (url) return { url };
+        }
+      } catch {}
+      throw new Error('当前环境不支持局域网扫码推送');
+    },
+    stop: async () => {
+      try {
+        if (globalThis.AndroidHost && typeof globalThis.AndroidHost.stopRemotePush === 'function') {
+          globalThis.AndroidHost.stopRemotePush();
+        }
+      } catch {}
+      return { ok: true };
+    },
+    onCommand: (cb) => {
+      globalThis.__tvboxRemotePushListeners = globalThis.__tvboxRemotePushListeners || new Set();
+      globalThis.__tvboxRemotePushListeners.add(cb);
+      globalThis.__tvboxRemotePush = (jsonStr) => {
+        try {
+          const cmd = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+          for (const fn of globalThis.__tvboxRemotePushListeners) fn(cmd);
+        } catch {}
+      };
+      return () => globalThis.__tvboxRemotePushListeners.delete(cb);
+    }
   },
   library: {
     get: wrap(() => getLibrary()),

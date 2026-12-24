@@ -24,6 +24,9 @@ assert(Object.keys(asarPkg.dependencies || {}).length <= 3, 'asar_build/package.
 const main = fs.readFileSync(path.join(ROOT, 'asar_build/out/main/index.js'), 'utf8');
 assert(main.includes('requestSingleInstanceLock'), 'missing single-instance lock');
 assert(main.includes('uncaughtException'), 'missing uncaughtException handler');
+assert(main.includes('getEpgForChannel'), 'missing EPG handler');
+assert(main.includes('webdavPut') && main.includes('webdavGet'), 'missing WebDAV handlers');
+assert(main.includes('startRemotePushServer'), 'missing LAN QR remote push server');
 assert(main.includes('browseSiteCooldown'), 'missing browseSiteCooldown');
 assert(main.includes('homeFailCooldown'), 'missing homeFailCooldown');
 assert(main.includes('searchFailCooldown'), 'missing searchFailCooldown');
@@ -35,10 +38,15 @@ const ren = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/inde
 assert(ren.includes('PlaybackPrefSection'), 'missing PlaybackPrefSection');
 assert(ren.includes('UpdateAndBackupSection'), 'missing UpdateAndBackupSection');
 assert(ren.includes('auto-next-banner'), 'missing auto-next overlay');
-assert(ren.includes('srtToVtt'), 'missing srtToVtt');
+assert(ren.includes('tvboxSrtToVtt'), 'missing tvboxSrtToVtt');
 assert(ren.includes('requestPictureInPicture'), 'missing PiP support');
 assert(ren.includes('isHiddenCatName'), 'missing renderer category filter');
-assert(ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
+assert(ren.includes('stripM3u8AdsLocal'), 'missing M3U8 ad filter');
+assert(ren.includes('__tvboxFailover'), 'missing playback auto-failover');
+assert(ren.includes('tvbox-live-favs'), 'missing live channel favorites');
+assert(ren.includes('live-epg-bar'), 'missing live EPG UI');
+assert(ren.includes('qr-push-box'), 'missing LAN QR push UI');
+assert(ren.includes('entering') || ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
 
 // 4. Verify Android hardening
 const java = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desktop/LocalServer.java'), 'utf8');

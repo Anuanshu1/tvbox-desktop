@@ -131,8 +131,100 @@ public class LocalServer {
     private final ExecutorService prefetchPool = Executors.newFixedThreadPool(3);
     private final Object storeLock = new Object();
     private ServerSocket serverSocket;
+    private ServerSocket remoteSocket;
+    private int remotePort = 0;
+    private volatile boolean remoteRunning = false;
+    private volatile RemoteCommandListener remoteListener = null;
     private volatile boolean running = false;
     private int port = 0;
+
+    public interface RemoteCommandListener {
+        void onCommand(String jsonPayload);
+    }
+
+    public void setRemoteCommandListener(RemoteCommandListener listener) {
+        this.remoteListener = listener;
+    }
+
+    private String getLanIpv4() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> nics = java.net.NetworkInterface.getNetworkInterfaces();
+            while (nics.hasMoreElements()) {
+                java.net.NetworkInterface nic = nics.nextElement();
+                if (!nic.isUp() || nic.isLoopback()) continue;
+                java.util.Enumeration<InetAddress> addrs = nic.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof java.net.Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress()) {
+                        return addr.getHostAddress();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "127.0.0.1";
+    }
+
+    public synchronized String startRemoteServer() throws IOException {
+        if (remoteRunning && remoteSocket != null && !remoteSocket.isClosed()) {
+            return "http://" + getLanIpv4() + ":" + remotePort + "/";
+        }
+        remoteSocket = new ServerSocket(0, 16, InetAddress.getByName("0.0.0.0"));
+        remotePort = remoteSocket.getLocalPort();
+        remoteRunning = true;
+        final ServerSocket rs = remoteSocket;
+        httpPool.execute(() -> {
+            while (remoteRunning && !rs.isClosed()) {
+                try {
+                    Socket sock = rs.accept();
+                    sock.setSoTimeout(15000);
+                    httpPool.execute(() -> handleRemoteSocket(sock));
+                } catch (IOException ignored) {
+                    if (!remoteRunning) break;
+                }
+            }
+        });
+        return "http://" + getLanIpv4() + ":" + remotePort + "/";
+    }
+
+    public synchronized void stopRemoteServer() {
+        remoteRunning = false;
+        try {
+            if (remoteSocket != null) remoteSocket.close();
+        } catch (IOException ignored) {}
+        remoteSocket = null;
+        remotePort = 0;
+    }
+
+    private void handleRemoteSocket(Socket sock) {
+        try (Socket s = sock) {
+            InputStream in = new BufferedInputStream(s.getInputStream(), 8192);
+            OutputStream out = s.getOutputStream();
+            String requestLine = readLine(in);
+            if (requestLine == null || requestLine.isEmpty()) return;
+            String[] parts = requestLine.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0].toUpperCase(Locale.ROOT);
+            String path = parts[1];
+            int contentLength = 0;
+            String hLine;
+            while ((hLine = readLine(in)) != null && !hLine.isEmpty()) {
+                int colon = hLine.indexOf(':');
+                if (colon > 0 && "content-length".equalsIgnoreCase(hLine.substring(0, colon).trim())) {
+                    try { contentLength = Integer.parseInt(hLine.substring(colon + 1).trim()); } catch (NumberFormatException ignored) {}
+                }
+            }
+            if ("POST".equals(method) && path.startsWith("/remote/push")) {
+                byte[] body = (contentLength > 0 && contentLength < 65536) ? readExact(in, contentLength) : new byte[0];
+                String payload = new String(body, StandardCharsets.UTF_8);
+                RemoteCommandListener l = this.remoteListener;
+                if (l != null) l.onCommand(payload);
+                sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
+                return;
+            }
+            String html = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/><title>TVBox 手机扫码推送</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f6f7f9;color:#18191c;padding:20px}.card{max-width:440px;margin:0 auto 14px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 18px rgba(0,0,0,.06)}h1{font-size:18px;margin:0 0 6px}p{margin:0 0 12px;color:#61666d;font-size:13px}input{width:100%;box-sizing:border-box;height:42px;padding:0 12px;border:1px solid #dcdfe6;border-radius:10px;font-size:15px;margin-bottom:10px}button{width:100%;height:42px;border:none;border-radius:10px;background:#fb7299;color:#fff;font-size:15px;font-weight:600}.msg{margin-top:10px;font-size:13px;color:#0f766e}</style></head><body><div class=\"card\"><h1>搜索推送到 TVBox</h1><p>输入影片名，立即在电视搜索</p><input id=\"wd\" placeholder=\"例如：流浪地球\"/><button onclick=\"ss()\">立即搜索</button><div id=\"m1\" class=\"msg\"></div></div><div class=\"card\"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id=\"sn\" placeholder=\"名称（可选）\"/><input id=\"su\" placeholder=\"https://.../sources.json\"/><button onclick=\"sr()\">推送并同步</button><div id=\"m2\" class=\"msg\"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>";
+            sendText(out, 200, "text/html; charset=utf-8", html);
+        } catch (Throwable ignored) {}
+    }
 
     private final LruCache<String, SegData> segCache = new LruCache<String, SegData>(MAX_SEG_CACHE_BYTES) {
         @Override
@@ -216,6 +308,7 @@ public class LocalServer {
 
     public void stop() {
         running = false;
+        stopRemoteServer();
         try {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {}

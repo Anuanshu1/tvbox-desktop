@@ -58,7 +58,13 @@ const IPC = {
   localPickFolder: "local:pick-folder",
   localListFolders: "local:list-folders",
   localScanFolder: "local:scan-folder",
-  localRemoveFolder: "local:remove-folder"
+  localRemoveFolder: "local:remove-folder",
+  liveEpg: "live:epg",
+  webdavPut: "webdav:put",
+  webdavGet: "webdav:get",
+  remoteStart: "remote:start",
+  remoteStop: "remote:stop",
+  remoteCommand: "remote:command"
 };
 const api = {
   info: () => electron.ipcRenderer.invoke(IPC.appInfo),
@@ -113,7 +119,21 @@ const api = {
     resolve: (url) => electron.ipcRenderer.invoke(IPC.liveResolve, url),
     health: () => electron.ipcRenderer.invoke(IPC.liveHealth),
     probe: (urls, options) => electron.ipcRenderer.invoke(IPC.liveProbe, urls, options),
-    clearHealth: () => electron.ipcRenderer.invoke(IPC.liveClearHealth)
+    clearHealth: () => electron.ipcRenderer.invoke(IPC.liveClearHealth),
+    epg: (channelName) => electron.ipcRenderer.invoke(IPC.liveEpg, channelName)
+  },
+  webdav: {
+    put: (jsonText) => electron.ipcRenderer.invoke(IPC.webdavPut, jsonText),
+    get: () => electron.ipcRenderer.invoke(IPC.webdavGet)
+  },
+  remote: {
+    start: () => electron.ipcRenderer.invoke(IPC.remoteStart),
+    stop: () => electron.ipcRenderer.invoke(IPC.remoteStop),
+    onCommand: (cb) => {
+      const listener = (_e, cmd) => cb(cmd);
+      electron.ipcRenderer.on(IPC.remoteCommand, listener);
+      return () => electron.ipcRenderer.removeListener(IPC.remoteCommand, listener);
+    }
   },
   library: {
     get: () => electron.ipcRenderer.invoke(IPC.libraryGet),

@@ -16911,6 +16911,7 @@ const staleCatalog = () => {
   return {
     categories: [],
     categoriesLoading: false,
+    categoriesLoaded: false,
     browse: emptyBrowse(),
     /** 换了配置源 / 改了启用开关，首页内容位也得重拉（主进程那边缓存也清了） */
     home: [],
@@ -17136,7 +17137,7 @@ function compareSemver(a2, b) {
   }
   return 0;
 }
-function srtToVtt(text) {
+function tvboxSrtToVtt(text) {
   const clean = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const body = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
   return /^WEBVTT/i.test(body.trim()) ? body : `WEBVTT\n\n${body}`;
@@ -17154,6 +17155,7 @@ const useApp = create((set, get2) => ({
   details: {},
   categories: [],
   categoriesLoading: false,
+  categoriesLoaded: false,
   browse: emptyBrowse(),
   live: null,
   liveLoading: false,
@@ -17323,9 +17325,9 @@ const useApp = create((set, get2) => ({
     set({ categoriesLoading: true });
     try {
       const categories = await window.api.category.list();
-      set({ categories, categoriesLoading: false });
+      set({ categories, categoriesLoading: false, categoriesLoaded: true });
     } catch (err) {
-      set({ categoriesLoading: false });
+      set({ categoriesLoading: false, categoriesLoaded: true });
       get2().notify(`读取分类目录失败：${err.message}`, "danger");
     }
   },
@@ -18048,7 +18050,9 @@ function Home({ initialTab = "recommend" }) {
   const loadHome = useApp((s2) => s2.loadHome);
   const categories = useApp((s2) => s2.categories);
   const categoriesLoading = useApp((s2) => s2.categoriesLoading);
+  const categoriesLoaded = useApp((s2) => s2.categoriesLoaded);
   const loadCategories = useApp((s2) => s2.loadCategories);
+  const settings = useApp((s2) => s2.settings);
   const browse = useApp((s2) => s2.browse);
   const browseCategory = useApp((s2) => s2.browseCategory);
   const filterCommentary = useApp((s2) => s2.settings?.filterCommentary ?? true);
@@ -18065,14 +18069,15 @@ function Home({ initialTab = "recommend" }) {
     if (activeTab === "recommend" && !homeLoaded && !homeLoading) void loadHome();
   }, [activeTab, homeLoaded, homeLoading, loadHome]);
   reactExports.useEffect(() => {
-    if (usableCount > 0 && !categories.length && !categoriesLoading) void loadCategories();
-  }, [usableCount, categories.length, categoriesLoading, loadCategories]);
+    if (usableCount > 0 && !categoriesLoaded && !categories.length && !categoriesLoading) void loadCategories();
+  }, [usableCount, categoriesLoaded, categories.length, categoriesLoading, loadCategories]);
   const switchTab = (nextTab) => {
     setParams(nextTab === "recommend" ? {} : { tab: nextTab }, { replace: true });
   };
   const pickQuickCat = (cat) => {
     setParams({ tab: "browse" }, { replace: true });
-    void browseCategory(cat.name, cat.subs.length > 1 ? cat.subs[0].name : "");
+    const firstSub = cat.subs.find((x) => Boolean(settings?.testMode) || !isHiddenCatName(x.name));
+    void browseCategory(cat.name, cat.subs.length > 1 && firstSub ? firstSub.name : "");
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page bili-home-page", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-channel-bar", children: [
@@ -18267,7 +18272,9 @@ function Search({ embedded = false, onBackRecommend } = {}) {
   const clearSearch = useApp((s2) => s2.clearSearch);
   const categories = useApp((s2) => s2.categories);
   const categoriesLoading = useApp((s2) => s2.categoriesLoading);
+  const categoriesLoaded = useApp((s2) => s2.categoriesLoaded);
   const loadCategories = useApp((s2) => s2.loadCategories);
+  const settings = useApp((s2) => s2.settings);
   const browse = useApp((s2) => s2.browse);
   const browseCategory = useApp((s2) => s2.browseCategory);
   const browseMore = useApp((s2) => s2.browseMore);
@@ -18290,9 +18297,9 @@ function Search({ embedded = false, onBackRecommend } = {}) {
   }, [wdParam, usable.length, runSearch]);
   reactExports.useEffect(() => {
     if (wdParam) return;
-    if (categories.length || categoriesLoading) return;
+    if (categoriesLoaded || categories.length || categoriesLoading) return;
     void loadCategories();
-  }, [wdParam, categories.length, categoriesLoading, loadCategories]);
+  }, [wdParam, categoriesLoaded, categories.length, categoriesLoading, loadCategories]);
   const hadWd = reactExports.useRef("");
   reactExports.useEffect(() => {
     const previous = hadWd.current;
@@ -61388,6 +61395,87 @@ function makeM3u8Loader(referer, isLive = false) {
           return super.load(patchedContext, config2, wrappedCallbacks);
         }
       }
+function stripM3u8AdsLocal(m3u8Text) {
+  const src = String(m3u8Text ?? "");
+  if (!src || !src.includes("#EXT-X-DISCONTINUITY") || !/#EXT-X-ENDLIST/i.test(src)) return src;
+  const adRe = /(\/adjump\/|\/ad[0-9_-]*\/|[_/-]adv?[_/-]|guanggao|m3u8ad|promo[_-]?ts)/i;
+  const bucketOf = (uri) => {
+    try {
+      const u = new URL(uri, "http://local.invalid/");
+      return `${u.host}${u.pathname.replace(/\/[^/]*$/, "/")}`;
+    } catch {
+      return String(uri || "").replace(/\/[^/]*$/, "/");
+    }
+  };
+  const lines = src.split(/\r?\n/);
+  const blocks = [];
+  const headerLines = [];
+  let cur = null;
+  for (const line of lines) {
+    const t = line.trim();
+    if (t === "#EXT-X-DISCONTINUITY") {
+      if (cur) blocks.push(cur);
+      cur = { lines: [line], segments: [], duration: 0, hasDisc: true };
+      continue;
+    }
+    if (!cur) {
+      if (t.startsWith("#EXTINF:") || (!t.startsWith("#") && t.length > 0)) {
+        cur = { lines: [], segments: [], duration: 0, hasDisc: false };
+      } else {
+        headerLines.push(line);
+        continue;
+      }
+    }
+    cur.lines.push(line);
+    if (t.startsWith("#EXTINF:")) {
+      const m = /^#EXTINF:([\d.]+)/i.exec(t);
+      if (m) cur.duration += Number(m[1]) || 0;
+    } else if (t && !t.startsWith("#")) {
+      cur.segments.push(t);
+    } else if (t === "#EXT-X-ENDLIST") {
+      cur.lines.pop();
+      blocks.push(cur);
+      blocks.push({ lines: [line], segments: [], duration: 0, isFooter: true });
+      cur = null;
+    }
+  }
+  if (cur) blocks.push(cur);
+  const bDur = /* @__PURE__ */ new Map();
+  let totalDur = 0;
+  for (const b of blocks) {
+    if (!b.segments.length) continue;
+    totalDur += b.duration;
+    const k = bucketOf(b.segments[0]);
+    bDur.set(k, (bDur.get(k) || 0) + b.duration);
+  }
+  if (totalDur <= 60 || blocks.filter((b) => b.segments.length).length < 2) return src;
+  let dominant = "";
+  let maxD = 0;
+  for (const [k, v] of bDur) {
+    if (v > maxD) {
+      maxD = v;
+      dominant = k;
+    }
+  }
+  let removedDur = 0;
+  let removed = 0;
+  const kept = [];
+  for (const b of blocks) {
+    if (b.isFooter || !b.segments.length) {
+      kept.push(...b.lines);
+      continue;
+    }
+    const foreignShort = b.hasDisc && bucketOf(b.segments[0]) !== dominant && b.duration > 0 && b.duration <= 45;
+    const adHit = b.segments.some((s2) => adRe.test(s2)) && b.duration <= 60;
+    if ((foreignShort || adHit) && removedDur + b.duration <= totalDur * 0.3) {
+      removedDur += b.duration;
+      removed += b.segments.length;
+      continue;
+    }
+    kept.push(...b.lines);
+  }
+  return removed > 0 ? [...headerLines, ...kept].join("\n") : src;
+}
       class AccelManifestLoader extends BaseLoader {
         load(context, config2, callbacks) {
           const origUrl = context?.url;
@@ -61401,8 +61489,15 @@ function makeM3u8Loader(referer, isLive = false) {
           const wrappedCallbacks = {
             ...callbacks,
             onSuccess: (response, stats, ctx, networkDetails) => {
+              let finalResp = response ? { ...response, url: origUrl } : response;
+              if (!isLive && finalResp && typeof finalResp.data === "string" && useApp.getState().settings?.filterAds !== false) {
+                try {
+                  finalResp = { ...finalResp, data: stripM3u8AdsLocal(finalResp.data) };
+                } catch {
+                }
+              }
               callbacks.onSuccess?.(
-                response ? { ...response, url: origUrl } : response,
+                finalResp,
                 stats,
                 ctx ? { ...ctx, url: origUrl } : ctx,
                 networkDetails
@@ -62490,6 +62585,34 @@ function Player2() {
         setStallCount((c) => c + 1);
       });
       art.on("video:error", () => {
+        if (!isLocal && detail?.lines) {
+          const key = `${siteKey}::${vodId}`;
+          window.__tvboxFailover = window.__tvboxFailover || { key: "", lines: /* @__PURE__ */ new Set(), sites: /* @__PURE__ */ new Set(), title: "" };
+          const fo = window.__tvboxFailover;
+          const normTitle = normalizeName(detail.vod_name || "");
+          if (fo.title !== normTitle) {
+            fo.title = normTitle;
+            fo.lines = /* @__PURE__ */ new Set();
+            fo.sites = /* @__PURE__ */ new Set();
+          }
+          fo.lines.add(`${siteKey}::${lineIndex}`);
+          fo.sites.add(siteKey);
+          const nextLine = detail.lines.findIndex((ln, li) => li !== lineIndex && !fo.lines.has(`${siteKey}::${li}`) && ln.episodes?.[epIndex]?.url);
+          if (nextLine >= 0 && fo.lines.size <= 5) {
+            notify(`当前线路加载失败，已自动切换至「${detail.lines[nextLine].name}」`, "warn");
+            navigate(`/play/${encodeURIComponent(siteKey)}/${encodeURIComponent(vodId)}/${nextLine}/${epIndex}`, { replace: true });
+            return;
+          }
+          if (fo.sites.size <= 3 && normTitle) {
+            const altPool = (useApp.getState().search?.results ?? []).flatMap((r) => r.list || []);
+            const alt = altPool.find((v) => v.siteKey && !fo.sites.has(v.siteKey) && normalizeName(v.vod_name) === normTitle);
+            if (alt) {
+              notify(`当前片源全部线路失效，已自动切换备用源「${alt.siteName || alt.siteKey}」`, "warn");
+              navigate(`/play/${encodeURIComponent(alt.siteKey)}/${encodeURIComponent(alt.vod_id)}/0/0`, { replace: true });
+              return;
+            }
+          }
+        }
         setVideoErrFlag(true);
         setError(
           isLocal ? "本地视频解码失败：浏览器内核可能不支持该编码格式，可以点上方「外部播放器」用本机播放器打开。" : "视频加载失败，可能是地址已失效、需要 Referer、需要解析接口，或当前代理节点拦截了该线路（可在「设置 → 网络代理」切为直连试试）。"
@@ -62686,7 +62809,7 @@ function Player2() {
     if (!file) return;
     try {
       const text = await file.text();
-      const vtt = srtToVtt(text);
+      const vtt = tvboxSrtToVtt(text);
       if (subBlobUrlRef.current) URL.revokeObjectURL(subBlobUrlRef.current);
       const blob = new Blob([vtt], { type: "text/vtt" });
       const blobUrl = URL.createObjectURL(blob);
@@ -63043,11 +63166,52 @@ function Live({ embedded = false } = {}) {
   const stageWrapRef = reactExports.useRef(null);
   const stageRef = reactExports.useRef(null);
   const artRef = reactExports.useRef(null);
+  const [liveFavs, setLiveFavs] = reactExports.useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("tvbox-live-favs") || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  });
+  const [epgInfo, setEpgInfo] = reactExports.useState(null);
+  const toggleLiveFav = reactExports.useCallback((name) => {
+    if (!name) return;
+    setLiveFavs((prev) => {
+      const next = prev.includes(name) ? prev.filter((n2) => n2 !== name) : [name, ...prev];
+      try {
+        localStorage.setItem("tvbox-live-favs", JSON.stringify(next));
+      } catch {
+      }
+      return next;
+    });
+  }, []);
   const liveSourceCount = sources.reduce((sum, s2) => sum + s2.liveCount, 0);
   reactExports.useEffect(() => {
     void loadLive();
   }, [loadLive]);
-  const groups = live?.groups ?? [];
+  const rawGroups = live?.groups ?? [];
+  const groups = reactExports.useMemo(() => {
+    if (!liveFavs.length) return rawGroups;
+    const allCh = rawGroups.flatMap((g) => g.channels);
+    const favCh = allCh.filter((c) => liveFavs.includes(c.name));
+    return favCh.length ? [{ name: "★ 收藏频道", channels: favCh }, ...rawGroups] : rawGroups;
+  }, [rawGroups, liveFavs]);
+  reactExports.useEffect(() => {
+    if (!picked?.name || !window.api?.live?.epg) {
+      setEpgInfo(null);
+      return;
+    }
+    let alive = true;
+    void window.api.live.epg(picked.name).then((info2) => {
+      if (alive) setEpgInfo(info2);
+    }).catch(() => {
+      if (alive) setEpgInfo(null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [picked?.name]);
   reactExports.useEffect(() => {
     warmedRef.current = /* @__PURE__ */ new Set();
     void window.api.live.health().then(setHealth).catch(() => void 0);
@@ -63401,6 +63565,15 @@ function Live({ embedded = false } = {}) {
               );
             }) }) : null,
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                className: `btn btn-sm ${liveFavs.includes(picked.name) ? "btn-primary" : "btn-ghost"}`,
+                onClick: () => toggleLiveFav(picked.name),
+                children: liveFavs.includes(picked.name) ? "★ 已收藏" : "☆ 收藏频道"
+              }
+            ),
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
@@ -63441,6 +63614,16 @@ function Live({ embedded = false } = {}) {
               }
             )
           ] }),
+          epgInfo && (epgInfo.current || epgInfo.next) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "live-epg-bar", children: [
+            epgInfo.current ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              "正在播：",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: epgInfo.current.title })
+            ] }) : null,
+            epgInfo.next ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-3", children: [
+              "稍后：",
+              epgInfo.next.title
+            ] }) : null
+          ] }) : null,
           resolveError ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "live-stage live-stage-msg", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "alert", size: 22 }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "live-stage-msg-title", children: "换不到播放地址" }),
@@ -64324,6 +64507,11 @@ function PlaybackPrefSection({ settings, onPatch }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 150px" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "默认倍速" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: "input", value: String(defaultSpeed), onChange: (e) => void onPatch({ defaultSpeed: Number(e.target.value) || 1 }), children: [0.5, 0.75, 1, 1.25, 1.5, 2].map((sp) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: String(sp), children: sp === 1 ? "1.0x 正常" : `${sp}x` }, sp)) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 160px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "过滤贴片广告" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${settings.filterAds !== false ? "active" : ""}`, onClick: () => void onPatch({ filterAds: settings.filterAds === false }), children: settings.filterAds !== false ? "已开启" : "已关闭" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", children: "自动跳过点播异源贴片片段" })
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginTop: 8 }, children: "电脑端播放快捷键：空格 暂停/继续 · ←/→ 快退/快进 10 秒 · ↑/↓ 音量 · F 全屏 · Esc 退出全屏" })
@@ -64334,7 +64522,108 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
   const [checking, setChecking] = reactExports.useState(false);
   const [updateInfo, setUpdateInfo] = reactExports.useState(null);
   const [importingSrc, setImportingSrc] = reactExports.useState(false);
+  const [davBusy, setDavBusy] = reactExports.useState(false);
+  const [davUrl, setDavUrl] = reactExports.useState(settings?.webdav?.url || "");
+  const [davUser, setDavUser] = reactExports.useState(settings?.webdav?.username || "");
+  const [davPass, setDavPass] = reactExports.useState(settings?.webdav?.password || "");
+  const [epgUrl, setEpgUrl] = reactExports.useState(settings?.epgUrl || "https://epg.112114.xyz/pp.xml");
+  const [qrUrl, setQrUrl] = reactExports.useState("");
+  const [qrSvg, setQrSvg] = reactExports.useState("");
   const importRef = reactExports.useRef(null);
+  const buildBackupJson = async () => {
+    const lib = await window.api.library.get();
+    return JSON.stringify({
+      app: "tvbox-desktop",
+      exportedAt: new Date().toISOString(),
+      version: info2?.version || "1.0.0",
+      settings: { ...settings, webdav: { url: "", username: "", password: "" } },
+      sources: sources.map((s2) => ({ name: s2.name, url: s2.url, kind: s2.kind, enabled: s2.enabled })),
+      favorites: lib.favorites ?? [],
+      history: lib.history ?? []
+    }, null, 2);
+  };
+  const applyBackupObj = async (data) => {
+    if (data?.settings && typeof data.settings === "object") {
+      await updateSettings({
+        concurrency: data.settings.concurrency,
+        timeout: data.settings.timeout,
+        accent: data.settings.accent,
+        density: data.settings.density,
+        filterCommentary: data.settings.filterCommentary,
+        filterAds: data.settings.filterAds,
+        autoNext: data.settings.autoNext,
+        skipIntroSec: data.settings.skipIntroSec,
+        skipOutroSec: data.settings.skipOutroSec,
+        defaultSpeed: data.settings.defaultSpeed,
+        epgUrl: data.settings.epgUrl
+      });
+    }
+    let added = 0;
+    if (Array.isArray(data?.sources)) {
+      const curUrls = new Set(sources.map((s2) => s2.url));
+      for (const s2 of data.sources) {
+        if (!s2?.url || curUrls.has(s2.url) || String(s2.url).startsWith("store://")) continue;
+        try {
+          await window.api.sources.add({ name: s2.name, url: s2.url, kind: s2.kind === "file" ? "file" : "url" });
+          added++;
+        } catch {
+        }
+      }
+    }
+    await refreshAll();
+    return added;
+  };
+  const saveDav = async () => {
+    await updateSettings({ webdav: { url: davUrl.trim(), username: davUser.trim(), password: davPass }, epgUrl: epgUrl.trim() });
+    notify("已保存云同步与 EPG 设置", "success");
+  };
+  const davUpload = async () => {
+    setDavBusy(true);
+    try {
+      await updateSettings({ webdav: { url: davUrl.trim(), username: davUser.trim(), password: davPass } });
+      await window.api.webdav.put(await buildBackupJson());
+      notify("备份已上传至 WebDAV 云端", "success");
+    } catch (err) {
+      notify(err.message, "danger");
+    } finally {
+      setDavBusy(false);
+    }
+  };
+  const davDownload = async () => {
+    setDavBusy(true);
+    try {
+      await updateSettings({ webdav: { url: davUrl.trim(), username: davUser.trim(), password: davPass } });
+      const text = await window.api.webdav.get();
+      const added = await applyBackupObj(JSON.parse(text));
+      notify(`已从 WebDAV 恢复${added ? `（新增 ${added} 个源）` : ""}`, "success");
+    } catch (err) {
+      notify(err.message, "danger");
+    } finally {
+      setDavBusy(false);
+    }
+  };
+  const toggleQrPush = async () => {
+    if (qrUrl) {
+      await window.api.remote?.stop?.();
+      setQrUrl("");
+      setQrSvg("");
+      return;
+    }
+    try {
+      const res = await window.api.remote?.start?.();
+      const u = res?.url || "";
+      if (!u) throw new Error("无法获取局域网地址");
+      setQrUrl(u);
+      if (typeof window.qrcode === "function") {
+        const qr = window.qrcode(0, "M");
+        qr.addData(u);
+        qr.make();
+        setQrSvg(qr.createSvgTag(4, 2));
+      }
+    } catch (err) {
+      notify(`启动扫码推送失败：${err.message}`, "danger");
+    }
+  };
   const checkUpdate = async () => {
     setChecking(true);
     try {
@@ -64453,7 +64742,40 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
           /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: updateInfo.hasNew ? `发现新版本 v${updateInfo.version}` : `当前已是最新版本 v${updateInfo.curVer}` }),
           updateInfo.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updateInfo.notes }) : null
         ] })
-      ] }) : null
+      ] }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "qr-push-box", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `btn btn-sm ${qrUrl ? "btn-danger" : ""}`, onClick: () => void toggleQrPush(), children: qrUrl ? "关闭手机扫码推送" : "手机扫码搜片 / 推源" }),
+          qrUrl ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "fs-12 text-3 mono", children: [
+            "同 Wi-Fi 手机扫码访问：",
+            qrUrl
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fs-12 text-3", children: "在电视端开启后，手机扫码即可输入片名或推送订阅链接" })
+        ] }),
+        qrSvg ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "qr-svg-wrap", dangerouslySetInnerHTML: { __html: qrSvg } }) : null
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-row", style: { marginTop: 14 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "1 1 240px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "WebDAV 备份文件地址" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", placeholder: "https://dav.example.com/tvbox/backup.json", value: davUrl, onChange: (e) => setDavUrl(e.target.value) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 130px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "用户名" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", value: davUser, onChange: (e) => setDavUser(e.target.value) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 140px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "密码 / 应用密码" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", type: "password", value: davPass, onChange: (e) => setDavPass(e.target.value) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "1 1 220px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "直播 EPG 节目单（XMLTV）" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", placeholder: "https://epg.112114.xyz/pp.xml", value: epgUrl, onChange: (e) => setEpgUrl(e.target.value) })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 8, marginTop: 10, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void saveDav(), children: "保存云同步/EPG设置" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: davBusy, onClick: () => void davUpload(), children: "上传到 WebDAV" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: davBusy, onClick: () => void davDownload(), children: "从 WebDAV 拉取" })
+      ] })
     ] })
   ] });
 }
@@ -65272,9 +65594,29 @@ function App() {
   const ready = useApp((s2) => s2.ready);
   const init = useApp((s2) => s2.init);
   const sources = useApp((s2) => s2.sources);
+  const notify = useApp((s2) => s2.notify);
+  const navigate = useNavigate();
   reactExports.useEffect(() => {
     void init();
   }, [init]);
+  reactExports.useEffect(() => {
+    if (!window.api?.remote?.onCommand) return;
+    return window.api.remote.onCommand(async (cmd) => {
+      if (cmd?.type === "search" && cmd.wd) {
+        notify(`收到手机推送搜索：${cmd.wd}`, "info");
+        navigate(`/search?wd=${encodeURIComponent(cmd.wd)}`);
+      } else if (cmd?.type === "source" && cmd.url && /^https?:\/\//i.test(cmd.url)) {
+        try {
+          const created = await window.api.sources.add({ name: cmd.name || "手机推送源", url: cmd.url, kind: "url" });
+          await useApp.getState().refreshAll();
+          await useApp.getState().syncSource(created.id);
+          notify(`已同步手机推送源：${created.name}`, "success");
+        } catch (err) {
+          notify(`推送源添加失败：${err.message}`, "danger");
+        }
+      }
+    });
+  }, [navigate, notify]);
   if (!ready) {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "boot", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "boot-logo", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "biliTv", size: 28, strokeWidth: 2 }) }),

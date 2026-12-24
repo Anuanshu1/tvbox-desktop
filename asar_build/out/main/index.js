@@ -87,7 +87,13 @@ const IPC = {
   localPickFolder: "local:pick-folder",
   localListFolders: "local:list-folders",
   localScanFolder: "local:scan-folder",
-  localRemoveFolder: "local:remove-folder"
+  localRemoveFolder: "local:remove-folder",
+  liveEpg: "live:epg",
+  webdavPut: "webdav:put",
+  webdavGet: "webdav:get",
+  remoteStart: "remote:start",
+  remoteStop: "remote:stop",
+  remoteCommand: "remote:command"
 };
 const PLACEHOLDERS = [
   ["ac", /\{ac\}/g],
@@ -586,12 +592,15 @@ const DEFAULT_SETTINGS = {
   sidebarCollapsed: false,
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
   filterCommentary: true,
+  filterAds: true,
+  epgUrl: "https://epg.112114.xyz/pp.xml",
   testMode: false,
   autoNext: true,
   skipIntroSec: 0,
   skipOutroSec: 0,
   defaultSpeed: 1,
   defaultVolume: 100,
+  webdav: { url: "", username: "", password: "" },
   externalPlayer: { command: "", args: ["{url}"], prefer: ["PotPlayer", "mpv", "VLC"] },
   window: { width: 1440, height: 900 },
   // API Key 默认留空：没填之前「AI 总结本集」按钮会提示去设置页填
@@ -606,6 +615,7 @@ async function getSettings() {
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...stored.externalPlayer ?? {} },
     window: { ...DEFAULT_SETTINGS.window, ...stored.window ?? {} },
     ai: { ...DEFAULT_SETTINGS.ai, ...stored.ai ?? {} },
+    webdav: { ...DEFAULT_SETTINGS.webdav, ...stored.webdav ?? {} },
     proxy: normalizeProxySetting({ ...DEFAULT_SETTINGS.proxy, ...stored.proxy ?? {} })
   };
 }
@@ -614,6 +624,7 @@ async function saveSettings(patch) {
   const next = {
     ...cur,
     ...patch,
+    ...patch?.webdav ? { webdav: { ...cur.webdav, ...patch.webdav } } : {},
     ...patch?.proxy ? { proxy: normalizeProxySetting({ ...cur.proxy, ...patch.proxy }) } : {}
   };
   writeStore(NAME$2, next);
@@ -2299,6 +2310,116 @@ async function getHealth() {
 async function clearHealth() {
   writeStore(STORE, {});
   return {};
+}
+const EPG_CACHE_TTL = 30 * 60 * 1e3;
+let epgCache = { url: "", at: 0, map: null };
+function epgParseTime(raw) {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-]\d{4}))?/.exec(String(raw || "").trim());
+  if (!m) return 0;
+  const [, y, mo, d, h, mi, s, off] = m;
+  const tz = off ? `${off.slice(0, 3)}:${off.slice(3, 5)}` : "+08:00";
+  const ts = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}${tz}`);
+  return Number.isFinite(ts) ? ts : 0;
+}
+function epgUnescape(s) {
+  return String(s || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+function epgNorm(s) {
+  return String(s || "").toLowerCase().replace(/\s+/g, "").replace(/(hd|fhd|uhd|4k|高清|超清|频道|台)$/g, "");
+}
+function parseXmltvLocal(xmlText) {
+  const src = String(xmlText || "");
+  const idToNames = /* @__PURE__ */ new Map();
+  const chRe = /<channel\s+[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/channel>/gi;
+  let cm;
+  while ((cm = chRe.exec(src))) {
+    const names = [epgNorm(cm[1])];
+    const dnRe = /<display-name[^>]*>([\s\S]*?)<\/display-name>/gi;
+    let dm;
+    while ((dm = dnRe.exec(cm[2]))) {
+      const n = epgNorm(epgUnescape(dm[1]));
+      if (n) names.push(n);
+    }
+    idToNames.set(cm[1], [...new Set(names.filter(Boolean))]);
+  }
+  const byChan = /* @__PURE__ */ new Map();
+  const pRe = /<programme\s+[^>]*start="([^"]+)"[^>]*stop="([^"]+)"[^>]*channel="([^"]+)"[^>]*>([\s\S]*?)<\/programme>/gi;
+  let pm;
+  while ((pm = pRe.exec(src))) {
+    const start = epgParseTime(pm[1]);
+    const stop = epgParseTime(pm[2]);
+    if (!start || !stop || stop <= start) continue;
+    const tm = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(pm[4]);
+    const title = tm ? epgUnescape(tm[1]).trim() : "";
+    if (!title) continue;
+    const keys = idToNames.get(pm[3]) || [epgNorm(pm[3])];
+    const item = { start, stop, title };
+    for (const k of keys) {
+      let arr = byChan.get(k);
+      if (!arr) {
+        arr = [];
+        byChan.set(k, arr);
+      }
+      arr.push(item);
+    }
+  }
+  for (const arr of byChan.values()) arr.sort((a, b) => a.start - b.start);
+  return byChan;
+}
+async function getEpgForChannel(channelName) {
+  const settings = await getSettings();
+  const epgUrl = String(settings.epgUrl || "").trim();
+  if (!epgUrl || !channelName) return { current: null, next: null };
+  try {
+    if (!epgCache.map || epgCache.url !== epgUrl || Date.now() - epgCache.at > EPG_CACHE_TTL) {
+      const xml = await fetchText(epgUrl, { timeout: 6 });
+      epgCache = { url: epgUrl, at: Date.now(), map: parseXmltvLocal(xml) };
+    }
+    const key = epgNorm(channelName);
+    let list = epgCache.map.get(key);
+    if (!list) {
+      for (const [k, v] of epgCache.map) {
+        if (k && (k.includes(key) || key.includes(k))) {
+          list = v;
+          break;
+        }
+      }
+    }
+    if (!list?.length) return { current: null, next: null };
+    const nowMs = Date.now();
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p.start <= nowMs && nowMs < p.stop) return { current: p, next: list[i + 1] || null };
+      if (p.start > nowMs) return { current: null, next: p };
+    }
+    return { current: null, next: null };
+  } catch {
+    return { current: null, next: null };
+  }
+}
+function buildWebDavAuthHeader(user, pass) {
+  const raw = `${user || ""}:${pass || ""}`;
+  return "Basic " + Buffer.from(raw, "utf8").toString("base64");
+}
+async function webdavPut(jsonText) {
+  const { webdav } = await getSettings();
+  const url = String(webdav?.url || "").trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error("请先填写有效的 WebDAV 备份文件地址（如 https://dav.example.com/tvbox/backup.json）");
+  const headers = { "Content-Type": "application/json; charset=utf-8" };
+  if (webdav.username || webdav.password) headers.Authorization = buildWebDavAuthHeader(webdav.username, webdav.password);
+  const res = await chromiumRequest(url, { method: "PUT", headers, body: String(jsonText || "{}"), timeoutMs: 15e3 });
+  if (res.status < 200 || res.status >= 300) throw new Error(`WebDAV 上传失败（HTTP ${res.status}）`);
+  return { ok: true, status: res.status };
+}
+async function webdavGet() {
+  const { webdav } = await getSettings();
+  const url = String(webdav?.url || "").trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error("请先填写有效的 WebDAV 备份文件地址");
+  const headers = {};
+  if (webdav.username || webdav.password) headers.Authorization = buildWebDavAuthHeader(webdav.username, webdav.password);
+  const res = await chromiumRequest(url, { method: "GET", headers, timeoutMs: 15e3 });
+  if (res.status < 200 || res.status >= 300) throw new Error(`WebDAV 拉取失败（HTTP ${res.status}）`);
+  return res.buffer.toString("utf8");
 }
 async function probeLines(urls, options = {}) {
   const settings = await getSettings();
@@ -5158,6 +5279,67 @@ async function createWindow() {
     void mainWindow.loadFile(node_path.join(__dirname, "../renderer/index.html"));
   }
 }
+let remotePushServer = null;
+let remotePushPort = 0;
+function getLanIpv4() {
+  const nets = node_os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const ni of list || []) {
+      if (ni.family === "IPv4" && !ni.internal && !ni.address.startsWith("169.254.")) return ni.address;
+    }
+  }
+  return "127.0.0.1";
+}
+const REMOTE_PUSH_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>TVBox 手机扫码推送</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f6f7f9;color:#18191c;padding:20px}.card{max-width:440px;margin:0 auto 14px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 18px rgba(0,0,0,.06)}h1{font-size:18px;margin:0 0 6px}p{margin:0 0 12px;color:#61666d;font-size:13px}input{width:100%;box-sizing:border-box;height:42px;padding:0 12px;border:1px solid #dcdfe6;border-radius:10px;font-size:15px;margin-bottom:10px}button{width:100%;height:42px;border:none;border-radius:10px;background:#fb7299;color:#fff;font-size:15px;font-weight:600}.msg{margin-top:10px;font-size:13px;color:#0f766e}</style></head><body><div class="card"><h1>搜索推送到 TVBox</h1><p>输入影片名，立即在当前设备搜索</p><input id="wd" placeholder="例如：流浪地球"/><button onclick="ss()">立即搜索</button><div id="m1" class="msg"></div></div><div class="card"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id="sn" placeholder="名称（可选）"/><input id="su" placeholder="https://.../sources.json"/><button onclick="sr()">推送并同步</button><div id="m2" class="msg"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>`;
+async function startRemotePushServer() {
+  if (remotePushServer && remotePushPort > 0) {
+    return { url: `http://${getLanIpv4()}:${remotePushPort}/`, port: remotePushPort };
+  }
+  await new Promise((resolve, reject) => {
+    const srv = node_http.createServer((req, res) => {
+      if (req.method === "POST" && req.url === "/remote/push") {
+        let body = "";
+        req.on("data", (c) => {
+          body += c;
+          if (body.length > 65536) req.destroy();
+        });
+        req.on("end", () => {
+          try {
+            const cmd = JSON.parse(body || "{}");
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send(IPC.remoteCommand, cmd);
+            }
+            res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+            res.end('{"ok":true}');
+          } catch {
+            res.writeHead(400);
+            res.end('{"ok":false}');
+          }
+        });
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(REMOTE_PUSH_HTML);
+    });
+    srv.on("error", reject);
+    srv.listen(0, "0.0.0.0", () => {
+      const addr = srv.address();
+      remotePushServer = srv;
+      remotePushPort = addr && typeof addr === "object" ? addr.port : 0;
+      resolve();
+    });
+  });
+  return { url: `http://${getLanIpv4()}:${remotePushPort}/`, port: remotePushPort };
+}
+function stopRemotePushServer() {
+  try {
+    remotePushServer?.close();
+  } catch {
+  }
+  remotePushServer = null;
+  remotePushPort = 0;
+  return { ok: true };
+}
 function registerIpc() {
   electron.ipcMain.handle(IPC.appInfo, () => {
     return {
@@ -5288,6 +5470,11 @@ function registerIpc() {
     (_e, urls, options) => probeLines(Array.isArray(urls) ? urls : [], options ?? {})
   );
   electron.ipcMain.handle(IPC.liveClearHealth, () => clearHealth());
+  electron.ipcMain.handle(IPC.liveEpg, (_e, ch) => getEpgForChannel(ch));
+  electron.ipcMain.handle(IPC.webdavPut, (_e, jsonText) => webdavPut(jsonText));
+  electron.ipcMain.handle(IPC.webdavGet, () => webdavGet());
+  electron.ipcMain.handle(IPC.remoteStart, () => startRemotePushServer());
+  electron.ipcMain.handle(IPC.remoteStop, () => stopRemotePushServer());
   electron.ipcMain.handle(IPC.libraryGet, () => getLibrary());
   electron.ipcMain.handle(
     IPC.libraryToggleFavorite,
@@ -5374,4 +5561,5 @@ electron.app.on("before-quit", () => {
     hlsAccelServer?.close();
   } catch {
   }
+  stopRemotePushServer();
 });

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TVBox 手机扫码推送</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f7f9; color: #18191c; padding: 20px; }
+  .card { max-width: 440px; margin: 0 auto 16px; background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 4px 18px rgba(0,0,0,0.06); }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 0 0 12px; color: #61666d; font-size: 13px; }
+  input { width: 100%; box-sizing: border-box; height: 42px; padding: 0 12px; border: 1px solid #dcdfe6; border-radius: 10px; font-size: 15px; margin-bottom: 10px; }
+  button { width: 100%; height: 42px; border: none; border-radius: 10px; background: #fb7299; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .msg { margin-top: 10px; font-size: 13px; color: #0f766e; min-height: 18px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>搜索推送到 TVBox</h1>
+    <p>输入影片名，电视 / 电脑将立即打开搜索结果</p>
+    <input id="wd" placeholder="例如：流浪地球、狂飙…" />
+    <button onclick="sendSearch()">立即搜索</button>
+    <div id="m1" class="msg"></div>
+  </div>
+  <div class="card">
+    <h1>推送在线视频源</h1>
+    <p>粘贴 TVBox / tvbox-desktop JSON 订阅链接</p>
+    <input id="srcName" placeholder="名称（可选）" />
+    <input id="srcUrl" placeholder="https://.../sources.json" />
+    <button onclick="sendSource()">推送并同步</button>
+    <div id="m2" class="msg"></div>
+  </div>
+<script>
+async function post(cmd) {
+  const r = await fetch('/remote/push', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cmd) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function sendSearch() {
+  const wd = document.getElementById('wd').value.trim();
+  const m = document.getElementById('m1');
+  if (!wd) { m.textContent = '请先输入片名'; return; }
+  try { await post({ type: 'search', wd }); m.textContent = '已发送搜索：' + wd; } catch (e) { m.textContent = '发送失败：' + e.message; }
+}
+async function sendSource() {
+  const url = document.getElementById('srcUrl').value.trim();
+  const name = document.getElementById('srcName').value.trim();
+  const m = document.getElementById('m2');
+  if (!/^https?:\/\//i.test(url)) { m.textContent = '请输入有效的 http/https 链接'; return; }
+  try { await post({ type: 'source', url, name }); m.textContent = '已推送订阅源，电视正在同步'; } catch (e) { m.textContent = '发送失败：' + e.message; }
+}
+</script>
+</body>
+</html>

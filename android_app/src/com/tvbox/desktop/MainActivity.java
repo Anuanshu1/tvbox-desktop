@@ -81,6 +81,13 @@ public class MainActivity extends Activity {
         }
 
         localServer = new LocalServer(this);
+        localServer.setRemoteCommandListener(jsonPayload -> runOnUiThread(() -> {
+            if (webView == null || isDestroyed() || isFinishing()) return;
+            String safe = JSONObject.quote(jsonPayload != null ? jsonPayload : "{}")
+                    .replace("\u2028", "\\u2028")
+                    .replace("\u2029", "\\u2029");
+            webView.evaluateJavascript("window.__tvboxRemotePush && window.__tvboxRemotePush(" + safe + ");", null);
+        }));
         try {
             serverPort = localServer.start();
         } catch (Exception e) {
@@ -429,6 +436,20 @@ public class MainActivity extends Activity {
                 );
             }));
         }
+        @JavascriptInterface
+        public String startRemotePush() {
+            try {
+                return localServer != null ? localServer.startRemoteServer() : "";
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void stopRemotePush() {
+            if (localServer != null) localServer.stopRemoteServer();
+        }
+
         @JavascriptInterface
         public boolean isTv() {
             return tvMode;

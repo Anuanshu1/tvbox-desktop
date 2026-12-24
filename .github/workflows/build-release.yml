@@ -47,7 +47,11 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" "build-tools;35.0.0" "platforms;android-35"
 
-      - name: Syntax check JS
+      - name: Sync version on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/sync_version.mjs "${GITHUB_REF_NAME}"
+
+      - name: Syntax check, unit tests & smoke test
         run: |
           node --check asar_build/out/main/index.js
           node --check asar_build/out/preload/index.js
@@ -55,12 +59,16 @@ jobs:
           node --check tv-nav.js
           node --check build_android_backend.mjs
           node --check scripts/probe_sources.mjs
+          node scripts/unit_tests.mjs
           node scripts/smoke_test.mjs
 
       - name: Install Android backend build deps & bundle
         run: |
           npm --prefix android_tools install --no-audit --no-fund
           node build_android_backend.mjs
+
+      - name: Headless UI verification (mobile + TV viewports)
+        run: node scripts/ci_ui_verify.mjs
 
       - name: Compile, Align & Sign Universal Phone+TV APK
         env:
@@ -116,6 +124,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Sync version on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: node scripts/sync_version.mjs $env:GITHUB_REF_NAME
 
       - name: Syntax check JS
         shell: pwsh
