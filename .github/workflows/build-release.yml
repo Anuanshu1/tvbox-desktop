@@ -209,7 +209,25 @@ jobs:
           path: release_assets
 
       - name: Verify release assets
-        run: ls -lh release_assets
+        id: ver
+        run: |
+          ls -lh release_assets
+          APP_VER=$(node -p "JSON.parse(require('fs').readFileSync('release_assets/version.json','utf8')).version")
+          echo "app_ver=${APP_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Prune stale versioned assets from rolling latest Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' 2>/dev/null || true)
+          for a in $ASSETS; do
+            if [ ! -f "release_assets/$a" ] && [[ "$a" =~ ^TVBox- ]]; then
+              echo "Deleting stale asset: $a"
+              gh release delete-asset latest "$a" --yes || true
+            fi
+          done
 
       - name: Update rolling latest Release (on main push)
         if: github.ref == 'refs/heads/main'
@@ -219,9 +237,9 @@ jobs:
           name: "TVBox Latest Auto-Build"
           body: |
             自动构建产物（来自 `main` 分支最新提交 `${{ github.sha }}`）。
-            - **Windows 安装版**：`TVBox-Desktop-Setup-v1.1.0.exe`
-            - **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.1.0.exe`
-            - **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.1.0.apk`
+            - **Windows 安装版**：`TVBox-Desktop-Setup-v${{ steps.ver.outputs.app_ver }}.exe`
+            - **Windows 便携免安装版**：`TVBox-Desktop-Portable-v${{ steps.ver.outputs.app_ver }}.exe`
+            - **Android 手机 + TCL 智能电视通用版**：`TVBox-v${{ steps.ver.outputs.app_ver }}.apk`
             - **在线视频源订阅**：`https://raw.githubusercontent.com/${{ github.repository }}/main/sources.json`
           make_latest: "true"
           files: release_assets/*

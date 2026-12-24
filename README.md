@@ -6,9 +6,9 @@
 
 前往本仓库 **[Releases → `latest`](https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest)** 下载最新自动构建产物：
 
-- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.1.0.exe`
-- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.1.0.exe`
-- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.1.0.apk`
+- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.1.1.exe`
+- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.1.1.exe`
+- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.1.1.apk`
 - **在线视频源订阅地址**（在软件「影视源 → 添加订阅」填入一次，后续点「同步」即可秒更源，无需重装）：
   ```text
   https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json
@@ -26,7 +26,7 @@
 
 每次推送到 `main` 分支，GitHub Actions 会并行自动执行：
 1. **Android + TV 构建（`ubuntu-latest`）**：JS 语法校验 → 打包 Android 前后端 → 编译、对齐、签名并校验通用 APK。
-2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.0.0.exe` 与便携版 `TVBox-Desktop-Portable-v1.0.0.exe`。
+2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.1.1.exe` 与便携版 `TVBox-Desktop-Portable-v1.1.1.exe`。
 3. **自动发布（`publish-release`）**：汇总双端产物并自动更新 `latest` Release（推送 `v*` 标签会自动创建对应的版本 Release）。
 
 > 若希望每次云端 APK 使用与本地相同的签名证书（支持无缝覆盖安装），请在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_B64`、`KEYSTORE_PASS`、`KEY_ALIAS`。

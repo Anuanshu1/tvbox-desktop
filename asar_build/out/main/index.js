@@ -194,6 +194,22 @@ function chromiumRequestOnce(url, options = {}, targetSession) {
     let redirects = 0;
     let timer = null;
     let req = null;
+    const idleTimeoutMs = options.idleTimeoutMs ?? 0;
+    const armTimer = (ms) => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (ms > 0) {
+        timer = setTimeout(() => {
+          fail(makeAbortError());
+          try {
+            req?.abort();
+          } catch {
+          }
+        }, ms);
+      }
+    };
     const onExternalAbort = () => {
       fail(makeAbortError());
       try {
@@ -249,15 +265,7 @@ function chromiumRequestOnce(url, options = {}, targetSession) {
     if (options.signal) {
       options.signal.addEventListener("abort", onExternalAbort, { once: true });
     }
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => {
-        fail(makeAbortError());
-        try {
-          req?.abort();
-        } catch {
-        }
-      }, timeoutMs);
-    }
+    armTimer(idleTimeoutMs > 0 ? idleTimeoutMs : timeoutMs);
     req.on("redirect", (_statusCode, _method, redirectUrl) => {
       if (settled) return;
       redirects++;
@@ -299,11 +307,19 @@ function chromiumRequestOnce(url, options = {}, targetSession) {
       }
       const chunks = [];
       let totalBytes = 0;
+      const contentLen = Number.parseInt(flatHeaders["content-length"] || "0", 10) || 0;
       response.on("data", (chunk) => {
         if (settled) return;
+        if (idleTimeoutMs > 0) armTimer(idleTimeoutMs);
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         chunks.push(buf);
         totalBytes += buf.length;
+        if (typeof options.onProgress === "function") {
+          try {
+            options.onProgress({ received: totalBytes, total: contentLen });
+          } catch {
+          }
+        }
         if (options.maxBytes && totalBytes >= options.maxBytes) {
           succeed({
             ok,
@@ -5210,30 +5226,45 @@ async function ensureBundledSources() {
     return false;
   }
 }
-const DATA_DIR = node_path.join(electron.app.isPackaged ? node_path.dirname(electron.app.getPath("exe")) : electron.app.getAppPath(), "data");
-function migrateLegacyData(legacy) {
-  if (legacy === DATA_DIR) return;
-  for (const name of ["settings", "sources", "sites"]) {
-    const from = node_path.join(legacy, `${name}.json`);
-    const to = node_path.join(DATA_DIR, `${name}.json`);
-    if (node_fs.existsSync(to) || !node_fs.existsSync(from)) continue;
-    try {
-      node_fs.copyFileSync(from, to);
-    } catch {
+function resolveDataDir() {
+  if (!electron.app.isPackaged) {
+    return node_path.join(electron.app.getAppPath(), "data");
+  }
+  const exeDir = node_path.dirname(electron.app.getPath("exe"));
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR) || node_fs.existsSync(node_path.join(exeDir, ".portable"));
+  if (isPortable) {
+    return node_path.join(process.env.PORTABLE_EXECUTABLE_DIR || exeDir, "data");
+  }
+  return node_path.join(electron.app.getPath("appData"), "TVBox Desktop Data");
+}
+const DATA_DIR = resolveDataDir();
+function migrateLegacyData(legacyDirs) {
+  const dirs = Array.isArray(legacyDirs) ? legacyDirs : [legacyDirs];
+  for (const legacy of dirs) {
+    if (!legacy || legacy === DATA_DIR) continue;
+    for (const name of ["settings", "sources", "sites", "history", "favorites", "play-state", "parses", "bundled-sources", "bundled-sources-ver"]) {
+      const from = node_path.join(legacy, `${name}.json`);
+      const to = node_path.join(DATA_DIR, `${name}.json`);
+      if (node_fs.existsSync(to) || !node_fs.existsSync(from)) continue;
+      try {
+        node_fs.copyFileSync(from, to);
+      } catch {
+      }
     }
   }
 }
 function redirectUserData() {
   const legacy = electron.app.getPath("userData");
+  const exeData = electron.app.isPackaged ? node_path.join(node_path.dirname(electron.app.getPath("exe")), "data") : "";
   try {
     node_fs.mkdirSync(DATA_DIR, { recursive: true });
     electron.app.setPath("userData", DATA_DIR);
     electron.app.setPath("sessionData", node_path.join(DATA_DIR, "session"));
   } catch (err) {
-    console.error("[data] 无法切到便携数据目录，继续用默认目录：", err);
+    console.error("[data] 无法切到数据目录，继续用默认目录：", err);
     return;
   }
-  migrateLegacyData(legacy);
+  migrateLegacyData([legacy, exeData]);
 }
 redirectUserData();
 let mainWindow = null;
@@ -5446,11 +5477,26 @@ async function downloadAndInstallUpdate(downloadUrl) {
     } catch {
     }
   };
-  sendProg({ stage: "downloading", percent: 5, text: "正在连接下载更新安装包…" });
+  sendProg({ stage: "downloading", percent: 0, text: "正在连接下载更新安装包…" });
+  let lastEmit = 0;
   const res = await chromiumRequest(downloadUrl, {
     method: "GET",
     headers: { "User-Agent": "TVBox-Desktop-Updater" },
-    timeoutMs: 18e4
+    timeoutMs: 0,
+    idleTimeoutMs: 45e3,
+    onProgress: ({ received, total }) => {
+      const now = Date.now();
+      if (now - lastEmit < 250 && (!total || received < total)) return;
+      lastEmit = now;
+      const gotMb = (received / 1048576).toFixed(1);
+      if (total > 0) {
+        const pct = Math.min(99, Math.round(received * 100 / total));
+        const totalMb = (total / 1048576).toFixed(1);
+        sendProg({ stage: "downloading", percent: pct, text: `正在下载更新安装包… ${pct}% (${gotMb} / ${totalMb} MB)` });
+      } else {
+        sendProg({ stage: "downloading", percent: 10, text: `正在下载更新安装包… ${gotMb} MB` });
+      }
+    }
   });
   if (!res.ok || !res.buffer || res.buffer.length < 5 * 1024 * 1024) {
     throw new Error(`下载安装包失败（HTTP ${res.status}，大小 ${res.buffer?.length || 0}）`);

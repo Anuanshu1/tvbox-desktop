@@ -48,6 +48,8 @@ assert(ren.includes('live-epg-bar'), 'missing live EPG UI');
 assert(ren.includes('qr-push-box'), 'missing LAN QR push UI');
 assert(main.includes('checkForUpdate'), 'missing checkForUpdate');
 assert(main.includes('downloadAndInstallUpdate'), 'missing downloadAndInstallUpdate');
+assert(main.includes('idleTimeoutMs'), 'missing idleTimeoutMs in chromiumRequestOnce/updater');
+assert(main.includes('PORTABLE_EXECUTABLE_DIR') && main.includes('TVBox Desktop Data'), 'missing safe userData separation for NSIS upgrades');
 assert(!ren.includes('window.confirm('), 'native window.confirm causes Electron Windows focus-lock bug');
 assert(ren.includes('ConfirmModal'), 'missing in-app ConfirmModal');
 assert(ren.includes('update-banner'), 'missing auto update banner');

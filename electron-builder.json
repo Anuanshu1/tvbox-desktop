@@ -34,7 +34,8 @@
     "createStartMenuShortcut": true,
     "shortcutName": "TVBox Desktop",
     "artifactName": "TVBox-Desktop-Setup-v${version}.exe",
-    "language": 2052
+    "language": 2052,
+    "deleteAppDataOnUninstall": false
   },
   "portable": {
     "artifactName": "TVBox-Desktop-Portable-v${version}.exe"

@@ -11,8 +11,9 @@ $KEYSTORE_CANDIDATES = @(
 )
 $KEYSTORE = ($KEYSTORE_CANDIDATES | Where-Object { Test-Path $_ } | Select-Object -First 1)
 if (-not $KEYSTORE) { $KEYSTORE = Join-Path $RepoRoot "tvbox-android.jks" }
-$OUT_DESKTOP = "C:\Users\atri\Desktop\TVBox-v1.0.0.apk"
-$OUT_APPDIR = "D:\新建文件夹\TVBox Desktop\TVBox-v1.0.0.apk"
+$APP_VER = (Get-Content (Join-Path $RepoRoot "asar_build\package.json") | ConvertFrom-Json).version
+$OUT_DESKTOP = "C:\Users\atri\Desktop\TVBox-v$APP_VER.apk"
+$OUT_APPDIR = "D:\TVBox Desktop\TVBox-v$APP_VER.apk"
 
 $AAPT2 = "$BT\aapt2.exe"
 $AAPT = "$BT\aapt.exe"
@@ -77,7 +78,7 @@ if (!(Test-Path $KEYSTORE)) {
   if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
 }
 
-$OUT_LOCAL = "$APP_DIR\build\TVBox-v1.0.0.apk"
+$OUT_LOCAL = "$APP_DIR\build\TVBox-v$APP_VER.apk"
 & $APKSIGNER sign --ks $KEYSTORE --ks-pass pass:tvbox123 --ks-key-alias tvbox --key-pass pass:tvbox123 --out $OUT_LOCAL "$APP_DIR\build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
 

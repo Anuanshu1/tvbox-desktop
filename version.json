@@ -1,9 +1,9 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "buildId": "",
   "buildTime": "",
-  "notes": "修复 Windows 搜索栏因原生弹窗导致的焦点锁死问题、新增启动自动检查更新与 Windows 一键下载安装更新、修复中文输入法回车误提交",
-  "apkAssetName": "TVBox-v1.1.0.apk",
+  "notes": "修复 NSIS 覆盖升级清空本地数据目录的问题、修复更新下载 180s 超时并增加实时下载百分比进度、自动清理 latest Release 过期构建包",
+  "apkAssetName": "TVBox-v1.1.1.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }
