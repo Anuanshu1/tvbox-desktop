@@ -1,0 +1,534 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const MAIN_JS = path.join(ROOT, 'asar_build', 'out', 'main', 'index.js');
+const RENDERER_DIR = path.join(ROOT, 'asar_build', 'out', 'renderer');
+const OUT_WEB = path.join(ROOT, 'android_app', 'assets', 'web');
+const TOOLS_DIR = path.join(ROOT, 'android_tools');
+
+const lines = fs.readFileSync(MAIN_JS, 'utf8').split(/\r?\n/);
+const slice = (start1, end1) => lines.slice(start1 - 1, end1).join('\n');
+
+const prelude = `
+import { Buffer } from 'buffer';
+globalThis.Buffer = Buffer;
+import * as cheerio from 'cheerio';
+import iconv from 'iconv-lite';
+const cheerio__namespace = cheerio;
+
+const node_crypto = {
+  randomUUID() {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+      return globalThis.crypto.randomUUID();
+    }
+    return 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+};
+const node_path = {
+  join: (...parts) => parts.filter(Boolean).join('/').replace(/\\/+/g, '/')
+};
+
+const memory = new Map();
+let storesPreloaded = false;
+async function preloadStores() {
+  if (storesPreloaded) return;
+  try {
+    const r = await fetch('/_native/store-all');
+    if (r.ok) {
+      const all = await r.json();
+      for (const [k, v] of Object.entries(all || {})) {
+        memory.set(k, v);
+      }
+    }
+  } catch {}
+  storesPreloaded = true;
+}
+async function readStore(name, fallback) {
+  await preloadStores();
+  if (memory.has(name)) return memory.get(name);
+  try {
+    const r = await fetch('/_native/store?name=' + encodeURIComponent(name));
+    if (r.ok) {
+      const text = await r.text();
+      if (text) {
+        const data = JSON.parse(text);
+        memory.set(name, data);
+        return data;
+      }
+    }
+  } catch {}
+  memory.set(name, fallback);
+  return fallback;
+}
+function writeStore(name, data) {
+  memory.set(name, data);
+  void fetch('/_native/store?name=' + encodeURIComponent(name), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).catch(() => {});
+}
+async function flushStore() {}
+
+async function ensureReachableProxy() {
+  return {
+    configuredMode: 'system',
+    customUrl: '',
+    effectiveMode: 'android',
+    systemChain: [],
+    systemTargets: [],
+    systemReachable: false,
+    physicalIp: null,
+    detail: 'Android 客户端：自动跟随系统与代理网络'
+  };
+}
+async function getProxyStatus() {
+  return {
+    mode: 'system',
+    url: '',
+    effectiveMode: 'android',
+    systemDetected: [],
+    systemReachable: false,
+    physicalIp: null,
+    detail: 'Android 客户端：自动跟随系统与代理网络'
+  };
+}
+
+const nativeFetchPending = new Map();
+let nativeFetchSeq = 0;
+globalThis.__tvboxNativeFetchDone = function (reqId, jsonStr) {
+  const entry = nativeFetchPending.get(reqId);
+  if (!entry) return;
+  nativeFetchPending.delete(reqId);
+  clearTimeout(entry.timer);
+  try {
+    entry.resolve(JSON.parse(jsonStr));
+  } catch (e) {
+    entry.reject(e);
+  }
+};
+
+function callNativeFetchBridge(payloadJson, signal, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const reqId = 'f_' + (++nativeFetchSeq) + '_' + Date.now();
+    const onAbort = () => {
+      if (nativeFetchPending.has(reqId)) {
+        nativeFetchPending.delete(reqId);
+        clearTimeout(timer);
+        reject(makeAbortError('请求超时或已取消'));
+      }
+    };
+    const timer = setTimeout(() => {
+      if (nativeFetchPending.has(reqId)) {
+        nativeFetchPending.delete(reqId);
+        signal?.removeEventListener?.('abort', onAbort);
+        reject(makeAbortError('请求超时或已取消'));
+      }
+    }, timeoutMs + 4000);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    nativeFetchPending.set(reqId, {
+      timer,
+      resolve: (val) => {
+        signal?.removeEventListener?.('abort', onAbort);
+        resolve(val);
+      },
+      reject: (err) => {
+        signal?.removeEventListener?.('abort', onAbort);
+        reject(err);
+      }
+    });
+    try {
+      globalThis.AndroidHost.fetchNativeAsync(reqId, payloadJson);
+    } catch (e) {
+      nativeFetchPending.delete(reqId);
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      reject(e);
+    }
+  });
+}
+
+async function chromiumRequestOnce(url, options = {}) {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const timeoutMs = options.timeoutMs ?? 20000;
+  const headers = { ...(options.headers || {}) };
+  if (typeof headersFor === 'function') {
+    const extra = headersFor(url);
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) {
+        if (!(k in headers) && !(k.toLowerCase() in headers)) headers[k] = v;
+      }
+    }
+  }
+  if (options.signal?.aborted) {
+    throw makeAbortError('请求超时或已取消');
+  }
+  const reqBody = JSON.stringify({
+    url,
+    method,
+    headers,
+    body: options.body ?? null,
+    timeoutMs
+  });
+  let payload;
+  if (globalThis.AndroidHost && typeof globalThis.AndroidHost.fetchNativeAsync === 'function') {
+    payload = await callNativeFetchBridge(reqBody, options.signal, timeoutMs);
+  } else {
+    const ac = new AbortController();
+    const onParentAbort = () => ac.abort();
+    options.signal?.addEventListener?.('abort', onParentAbort, { once: true });
+    const timer = setTimeout(() => ac.abort(), timeoutMs + 4000);
+    try {
+      const resp = await fetch('/_native/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ac.signal,
+        body: reqBody
+      });
+      if (!resp.ok) {
+        const msg = await resp.text().catch(() => '');
+        throw new Error(msg || ('HTTP ' + resp.status));
+      }
+      payload = await resp.json();
+    } catch (err) {
+      if (err?.name === 'AbortError' || options.signal?.aborted) {
+        throw makeAbortError('请求超时或已取消');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener?.('abort', onParentAbort);
+    }
+  }
+  if (payload?.error) throw new Error(payload.error);
+  const buffer = payload?.bodyBase64 ? Buffer.from(payload.bodyBase64, 'base64') : Buffer.alloc(0);
+  return {
+    ok: Boolean(payload?.ok),
+    status: Number(payload?.status || 0),
+    statusText: String(payload?.statusText || ''),
+    finalUrl: String(payload?.finalUrl || url),
+    headers: payload?.headers || {},
+    setCookies: [],
+    buffer
+  };
+}
+async function chromiumRequest(url, options = {}) {
+  return chromiumRequestOnce(url, options);
+}
+`;
+
+// Extract pure business logic slices from main/index.js using dynamic markers
+const idxOf = (needle, after = 0) => {
+  const i = lines.findIndex((l, n) => n >= after && l.includes(needle));
+  if (i < 0) throw new Error('Missing marker in main/index.js: ' + needle);
+  return i + 1;
+};
+const s1Start = idxOf('const PLACEHOLDERS = [');
+const s1End = idxOf('const MAX_REDIRECTS = 10;') - 1;
+const slice1 = slice(s1Start, s1End > s1Start ? s1End : 164);
+const s2Start = idxOf('async function request(url,');
+const s2End = idxOf('const memory =') - 1;
+const slice2 = slice(s2Start, s2End > s2Start ? s2End : 515);
+const s3Start = idxOf('const NAME$2 = "settings";');
+const s3End = idxOf('const PROBE_TARGET =') - 1;
+let slice3 = slice(s3Start, s3End > s3Start ? s3End : 2424);
+const s4Start = idxOf('const STATS = "parse-stats";');
+const s4End = idxOf('const DATA_DIR =') - 1;
+let slice4 = slice(s4Start, s4End);
+
+// Patch node_fs / promises reads cleanly for Android virtual store://
+slice3 = slice3.replace(
+  'const text = await node_fs.promises.readFile(source.url, "utf-8");',
+  'const text = source.url.startsWith("store://") ? await readStore(source.url.slice(8), "") : await fetchText(source.url, { timeout });'
+);
+slice3 = slice3.replace(
+  'return promises.readFile(decodeURIComponent(path), "utf8");',
+  'return source.url.startsWith("store://") ? await readStore(source.url.slice(8), "") : "";'
+);
+
+slice4 = slice4.replace(
+  /const dir = node_path\.join\(electron\.app\.getPath\("userData"\), "presets"\);\s*node_fs\.mkdirSync\(dir, \{ recursive: true \}\);\s*const file = node_path\.join\(dir, `\$\{preset\.id\}\.json`\);\s*node_fs\.writeFileSync\(file, JSON\.stringify\(preset\.config, null, 2\), "utf8"\);/,
+  'const file = `store://preset-${preset.id}`;\n  writeStore(`preset-${preset.id}`, JSON.stringify(preset.config));'
+);
+
+const epilogue = `
+let bootPromise = null;
+function ensureAndroidReady() {
+  if (!bootPromise) {
+    bootPromise = (async () => {
+      await preloadStores();
+      await hydrate();
+      await ensureBundledSources();
+    })();
+  }
+  return bootPromise;
+}
+void ensureAndroidReady();
+
+const searchListeners = new Set();
+function wrap(fn) {
+  return async (...args) => {
+    await ensureAndroidReady();
+    return fn(...args);
+  };
+}
+
+async function pickAndroidJsonFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,.txt,application/json,text/plain';
+    input.style.display = 'none';
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(val);
+    };
+    input.addEventListener('change', async () => {
+      const f = input.files && input.files[0];
+      if (!f) return finish(null);
+      try {
+        const text = await f.text();
+        const key = 'local-' + shortHash(f.name + '-' + Date.now());
+        writeStore(key, text);
+        finish('store://' + key);
+      } catch {
+        finish(null);
+      }
+    });
+    window.addEventListener('focus', () => setTimeout(() => {
+      if (!input.files || !input.files.length) finish(null);
+    }, 500), { once: true });
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+window.api = {
+  isAndroid: true,
+  info: async () => ({
+    version: '1.0.0',
+    electron: 'Android',
+    chrome: navigator.userAgent,
+    node: 'Android WebView',
+    platform: 'Android',
+    userData: 'Android App Storage'
+  }),
+  openExternal: async (url) => {
+    if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openExternal === 'function') {
+      globalThis.AndroidHost.openExternal(String(url));
+    } else {
+      window.open(url, '_blank');
+    }
+  },
+  toggleMobile: async () => ({ mobile: true }),
+  settings: {
+    get: wrap(() => getSettings()),
+    set: wrap((patch) => saveSettings(patch))
+  },
+  sources: {
+    list: wrap(() => listSources()),
+    add: wrap((input) => addSource(input)),
+    update: wrap((id, patch) => updateSource(id, patch)),
+    remove: wrap((id) => removeSource(id)),
+    sync: wrap(async (id) => {
+      const r = await syncSource(id);
+      clearLiveCache();
+      clearCategoryCache();
+      clearHomeCache();
+      return r;
+    }),
+    syncAll: wrap(async () => {
+      const r = await syncAll();
+      clearLiveCache();
+      clearCategoryCache();
+      clearHomeCache();
+      return r;
+    }),
+    pickFile: () => pickAndroidJsonFile(),
+    presets: () => Promise.resolve(listPresets()),
+    addPreset: wrap((id) => addPreset(id))
+  },
+  sites: {
+    list: wrap(() => getSites()),
+    setEnabled: wrap((key, enabled) => setSiteEnabled(key, enabled)),
+    setAllEnabled: wrap((keys, enabled) => setSitesEnabled(keys, enabled)),
+    test: wrap((key) => testSite(key))
+  },
+  search: {
+    run: wrap((wd, options) => searchAll(wd, options ?? {}, (result, done, total) => {
+      for (const cb of searchListeners) {
+        try { cb({ wd, done, total, result }); } catch {}
+      }
+    })),
+    cancel: () => { cancelSearch(); return Promise.resolve(); },
+    onProgress: (cb) => {
+      searchListeners.add(cb);
+      return () => searchListeners.delete(cb);
+    }
+  },
+  detail: {
+    get: wrap((siteKey, vodId) => getVodDetail(siteKey, vodId))
+  },
+  category: {
+    list: wrap(() => listCategories()),
+    browse: wrap((bucket, sub = '', page = 1) => browseCategory(bucket, sub, page))
+  },
+  home: {
+    sections: wrap((force = false) => listHomeSections(force === true))
+  },
+  live: {
+    load: wrap((force = false) => loadLive(Boolean(force))),
+    resolve: wrap((url) => resolveRoomUrl(url)),
+    health: wrap(() => getHealth()),
+    probe: wrap((urls, options) => probeLines(Array.isArray(urls) ? urls : [], options ?? {})),
+    clearHealth: wrap(() => clearHealth())
+  },
+  library: {
+    get: wrap(() => getLibrary()),
+    toggleFavorite: wrap((input) => toggleFavorite(input)),
+    removeFavorite: wrap((key) => removeFavorite(key)),
+    clearFavorites: wrap(() => clearFavorites()),
+    record: wrap((input) => recordHistory(input)),
+    removeHistory: wrap((key) => removeHistoryGroup(key)),
+    clearHistory: wrap(() => clearHistory())
+  },
+  player: {
+    detect: async () => [],
+    open: async (url, title) => {
+      if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openVideoPlayer === 'function') {
+        globalThis.AndroidHost.openVideoPlayer(String(url), String(title || ''));
+        return { player: '系统外部播放器', args: [url] };
+      }
+      throw new Error('未检测到外部播放器支持');
+    },
+    accelOrigin: async () => globalThis.location.origin
+  },
+  parse: {
+    list: wrap(() => listParses()),
+    resolve: wrap((url, options) => resolvePlayUrl(url, options ?? {})),
+    test: wrap((url, target) => testParse(url, target)),
+    add: wrap((input) => addParse(input)),
+    remove: wrap((url) => removeParse(url)),
+    resetStats: wrap(() => resetParseStats())
+  },
+  ai: {
+    summarize: wrap((input) => summarizeEpisode(input)),
+    summarizeVisual: wrap((input, frames) => summarizeEpisodeVisual(input, frames))
+  },
+  proxy: {
+    status: () => getProxyStatus()
+  },
+  isTv: (() => {
+    try {
+      return Boolean(globalThis.AndroidHost && typeof globalThis.AndroidHost.isTv === 'function' && globalThis.AndroidHost.isTv());
+    } catch {
+      return false;
+    }
+  })(),
+  local: {
+    pickFolder: () => {
+      if (globalThis.AndroidHost && typeof globalThis.AndroidHost.pickLocalFolderAsync === 'function') {
+        return new Promise((resolve, reject) => {
+          const id = 'dir_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          globalThis.__tvboxDirPickCbs = globalThis.__tvboxDirPickCbs || {};
+          globalThis.__tvboxDirPickDone = (rid, jsonStr) => {
+            const cb = globalThis.__tvboxDirPickCbs?.[rid];
+            if (!cb) return;
+            delete globalThis.__tvboxDirPickCbs[rid];
+            try {
+              const parsed = JSON.parse(jsonStr);
+              if (parsed && parsed.error) cb.reject(new Error(parsed.error));
+              else cb.resolve(parsed);
+            } catch (e) {
+              cb.reject(e);
+            }
+          };
+          globalThis.__tvboxDirPickCbs[id] = { resolve, reject };
+          globalThis.AndroidHost.pickLocalFolderAsync(id);
+        });
+      }
+      return Promise.resolve(null);
+    },
+    listFolders: async () => {
+      try {
+        const r = await fetch('/local/folders');
+        return r.ok ? await r.json() : [];
+      } catch {
+        return [];
+      }
+    },
+    scanFolder: async (target) => {
+      const r = await fetch('/local/scan?target=' + encodeURIComponent(String(target || '')), { method: 'POST' });
+      if (!r.ok) throw new Error(await r.text() || '扫描失败');
+      return r.json();
+    },
+    removeFolder: async (id) => {
+      const r = await fetch('/local/remove?id=' + encodeURIComponent(String(id || '')), { method: 'POST' });
+      return r.ok ? await r.json() : [];
+    }
+  }
+};
+`;
+
+const entryPath = path.join(TOOLS_DIR, 'android_entry.mjs');
+fs.writeFileSync(entryPath, [prelude, slice1, slice2, slice3, slice4, epilogue].join('\n'), 'utf8');
+
+// Prepare OUT_WEB from renderer
+fs.rmSync(OUT_WEB, { recursive: true, force: true });
+fs.mkdirSync(path.join(OUT_WEB, 'assets'), { recursive: true });
+fs.cpSync(RENDERER_DIR, OUT_WEB, { recursive: true });
+const tvNavSrc = path.join(ROOT, 'tv-nav.js');
+if (fs.existsSync(tvNavSrc)) {
+  fs.copyFileSync(tvNavSrc, path.join(OUT_WEB, 'assets', 'tv-nav.js'));
+}
+
+// Patch index.html to load android-backend.js and tv-nav.js
+const htmlPath = path.join(OUT_WEB, 'index.html');
+let html = fs.readFileSync(htmlPath, 'utf8');
+html = html.replace(
+  '<script type="module"',
+  '<script src="./assets/android-backend.js"></script>\n    <script src="./assets/tv-nav.js" defer></script>\n    <script type="module"'
+);
+// Add mobile viewport fit + status bar color
+html = html.replace(
+  'content="width=device-width, initial-scale=1.0"',
+  'content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"'
+);
+fs.writeFileSync(htmlPath, html, 'utf8');
+
+// Hide desktop-only 手机版 window resize button on real Android APK
+const bundlePath = path.join(OUT_WEB, 'assets', 'index-gjyGiPB_.js');
+let bundle = fs.readFileSync(bundlePath, 'utf8');
+bundle = bundle.replace(
+  '/* @__PURE__ */ jsxRuntimeExports.jsxs(\n      "button",\n      {\n        type: "button",\n        className: `btn btn-sm ${isMobileWin ? "btn-primary" : "btn-ghost"}`,',
+  '!window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsxs(\n      "button",\n      {\n        type: "button",\n        className: `btn btn-sm ${isMobileWin ? "btn-primary" : "btn-ghost"}`,'
+);
+bundle = bundle.replace(
+  '/* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: isMobileWin ? " 桌面版" : " 手机版" })\n        ]\n      }\n    ),',
+  '/* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: isMobileWin ? " 桌面版" : " 手机版" })\n        ]\n      }\n    ) : null,'
+);
+fs.writeFileSync(bundlePath, bundle, 'utf8');
+
+// Bundle android_entry.mjs with esbuild resolving cheerio/iconv-lite/buffer cleanly
+const esbuildMod = await import(pathToFileURL(path.join(TOOLS_DIR, 'node_modules', 'esbuild', 'lib', 'main.js')).href);
+await esbuildMod.build({
+  entryPoints: [entryPath],
+  bundle: true,
+  minify: true,
+  platform: 'browser',
+  target: ['chrome100'],
+  format: 'iife',
+  nodePaths: [
+    path.join(TOOLS_DIR, 'node_modules'),
+    path.join(ROOT, 'asar_build', 'node_modules')
+  ],
+  outfile: path.join(OUT_WEB, 'assets', 'android-backend.js')
+});
+
+const sizeKb = Math.round(fs.statSync(path.join(OUT_WEB, 'assets', 'android-backend.js')).size / 1024);
+console.log(`Built android-backend.js (${sizeKb} KB) and prepared ${OUT_WEB}`);

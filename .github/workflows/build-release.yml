@@ -1,0 +1,124 @@
+name: Build TVBox Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: build-tvbox-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-tv-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build-Tools & Platform
+        run: sdkmanager "build-tools;35.0.0" "platforms;android-35"
+
+      - name: Syntax check JS
+        run: |
+          node --check asar_build/out/main/index.js
+          node --check asar_build/out/preload/index.js
+          node --check asar_build/out/renderer/assets/index-gjyGiPB_.js
+          node --check tv-nav.js
+          node --check build_android_backend.mjs
+          node --check scripts/probe_sources.mjs
+
+      - name: Install Android backend build deps & bundle
+        run: |
+          npm --prefix android_tools install --no-audit --no-fund
+          node build_android_backend.mjs
+
+      - name: Compile, Align & Sign Universal Phone+TV APK
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          AJ="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
+          APP="android_app"
+          rm -rf "$APP/build"
+          mkdir -p "$APP/build/obj" "$APP/build/gen" "$APP/build/classes" "$APP/build/dex"
+          "$BT/aapt2" compile --dir "$APP/res" -o "$APP/build/obj/res.zip"
+          "$BT/aapt2" link -o "$APP/build/base.apk" -I "$AJ" --manifest "$APP/AndroidManifest.xml" -A "$APP/assets" --java "$APP/build/gen" "$APP/build/obj/res.zip" --auto-add-overlay
+          javac --release 11 -encoding UTF-8 -cp "$AJ" -d "$APP/build/classes" $(find "$APP/build/gen" "$APP/src" -name '*.java')
+          "$BT/d8" --lib "$AJ" --min-api 24 --output "$APP/build/dex" $(find "$APP/build/classes" -name '*.class')
+          cp "$APP/build/base.apk" "$APP/build/unaligned.apk"
+          (cd "$APP/build/dex" && zip -q ../unaligned.apk classes.dex)
+          "$BT/zipalign" -p -f 4 "$APP/build/unaligned.apk" "$APP/build/aligned.apk"
+          KS="tvbox-ci.jks"
+          PASS="${KEYSTORE_PASS:-tvbox123}"
+          ALIAS="${KEY_ALIAS:-tvbox}"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$KS"
+            echo "Using repository signing keystore secret."
+          else
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -alias "$ALIAS" -keypass "$PASS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVBox,O=TVBox,C=CN"
+            echo "Using ephemeral CI signing keystore."
+          fi
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" --out "TVBox-v1.0.0.apk" "$APP/build/aligned.apk"
+          "$BT/apksigner" verify --print-certs "TVBox-v1.0.0.apk"
+          "$BT/aapt2" dump badging "TVBox-v1.0.0.apk" | head -n 12
+          rm -f "$KS"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVBox-Android-TV-APK
+          path: |
+            TVBox-v1.0.0.apk
+            sources.json
+            version.json
+
+      - name: Update rolling latest Release (on main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "TVBox Latest Auto-Build"
+          body: |
+            自动构建产物（来自 `main` 分支最新提交 `${{ github.sha }}`）。
+            - 手机 + TCL 智能电视双端通用 APK：`TVBox-v1.0.0.apk`
+            - 在线视频源订阅：`https://raw.githubusercontent.com/${{ github.repository }}/main/sources.json`
+          make_latest: "true"
+          files: |
+            TVBox-v1.0.0.apk
+            sources.json
+            version.json
+
+      - name: Publish versioned GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            TVBox-v1.0.0.apk
+            sources.json
+            version.json

@@ -1,0 +1,13 @@
+node_modules/
+android_app/build/
+android_app/assets/web/
+android_tools/node_modules/
+android_tools/android_entry.mjs
+*.apk
+*.exe
+*.jks
+*.keystore
+win_stage/
+*.tmp
+.DS_Store
+Thumbs.db

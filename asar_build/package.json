@@ -1,0 +1,23 @@
+{
+  "name": "tvbox-desktop",
+  "version": "1.0.0",
+  "description": "TVBox Desktop - 哔哩风高颜值影视聚合客户端",
+  "main": "./out/main/index.js",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "artplayer": "^5.4.0",
+    "cheerio": "^1.2.0",
+    "hls.js": "^1.7.3",
+    "iconv-lite": "^0.7.3",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-router-dom": "^7.18.4",
+    "zustand": "^5.0.15"
+  },
+  "allowScripts": {
+    "electron@44.4.5": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true
+  }
+}

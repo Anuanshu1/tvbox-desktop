@@ -1,0 +1,20 @@
+{
+  "name": "android_tools",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "buffer": "^6.0.3",
+    "cheerio": "^1.2.0",
+    "esbuild": "^0.28.2",
+    "iconv-lite": "^0.7.3",
+    "string_decoder": "^1.4.0"
+  }
+}
