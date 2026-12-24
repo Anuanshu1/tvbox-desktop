@@ -1,10 +1,14 @@
-# TVBox Desktop（电脑 / 安卓手机 / TCL 智能电视）
+# TVBox Desktop（Windows / Android 手机 / TCL 智能电视）
 
-纯白极简多端影视聚合客户端，支持自动构建、在线视频源订阅与双端通用 APK。
+纯白极简多端影视聚合客户端，支持 GitHub Actions 自动构建发布、Windows 安装器与便携版 EXE、手机 + 智能电视双端通用 APK 及在线视频源订阅。
 
 ## 下载与自动更新
 
-- **最新自动构建 APK（手机 + TCL 电视通用）**：前往本仓库 **Releases → `latest`** 下载 `TVBox-v1.0.0.apk`
+前往本仓库 **[Releases → `latest`](https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest)** 下载最新自动构建产物：
+
+- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.0.0.exe`
+- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.0.0.exe`
+- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.0.0.apk`
 - **在线视频源订阅地址**（在软件「影视源 → 添加订阅」填入一次，后续点「同步」即可秒更源，无需重装）：
   ```text
   https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json
@@ -20,10 +24,17 @@
 
 ## 自动构建（GitHub Actions）
 
-每次推送到 `main` 分支，GitHub Actions 会自动执行：
-1. JS 语法校验
-2. 打包 Android 后端与前端资源
-3. 编译、对齐、签名并校验手机 + 电视通用 APK
-4. 上传 Artifact 并自动更新 `latest` Release
+每次推送到 `main` 分支，GitHub Actions 会并行自动执行：
+1. **Android + TV 构建（`ubuntu-latest`）**：JS 语法校验 → 打包 Android 前后端 → 编译、对齐、签名并校验通用 APK。
+2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.0.0.exe` 与便携版 `TVBox-Desktop-Portable-v1.0.0.exe`。
+3. **自动发布（`publish-release`）**：汇总双端产物并自动更新 `latest` Release（推送 `v*` 标签会自动创建对应的版本 Release）。
 
-> 推送 `v*` 标签会自动创建对应的版本 Release。若希望每次云端构建使用与本地相同的签名证书（支持无缝覆盖安装），请在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_B64`、`KEYSTORE_PASS`、`KEY_ALIAS`。
+> 若希望每次云端 APK 使用与本地相同的签名证书（支持无缝覆盖安装），请在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_B64`、`KEYSTORE_PASS`、`KEY_ALIAS`。
+
+## 免责声明（Disclaimer）
+
+1. **仅供学习与技术交流**：本项目仅作为桌面端与移动端跨平台开发（Electron / Android WebView / 遥控器空间导航 / 自动化构建）的技术学习与个人研究示例，**不提供任何商业服务**。
+2. **不存储、不制作、不分发任何音视频内容**：本软件本身不包含、不托管、不上传、不缓存、不分发任何受版权保护的影视资源。所有音视频数据与接口信息均来自第三方公开站点或用户自行添加的外部配置源，其内容、可用性、广告与水印及版权归属均与本项目及作者无关。
+3. **第三方资源风险自担**：用户通过外部接口或订阅源访问第三方内容时，应自行甄别并承担全部风险（包括但不限于隐私安全、网络环境、内容合法性及广告提示等）。作者不对任何第三方接口的稳定性、准确性、合法性或由此产生的任何直接/间接损失承担责任。
+4. **遵守当地法律法规**：请使用者严格遵守所在国家或地区的相关法律法规，**切勿将本项目用于任何侵权、盗版、商业盈利或其他违法违规用途**。如您所在地区不允许使用相关工具，请立即停止使用并删除全部文件。
+5. **权利人通知与移除**：若您认为本仓库中的任何示例链接、配置或说明侵犯了您的合法权益，请通过 GitHub Issue 联系并附相关权属证明，经核实后将第一时间予以处理或移除。

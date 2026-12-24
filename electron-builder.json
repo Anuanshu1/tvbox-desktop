@@ -1,0 +1,47 @@
+{
+  "appId": "com.tvbox.desktop",
+  "productName": "TVBox Desktop",
+  "directories": {
+    "app": "asar_build",
+    "output": "dist_win"
+  },
+  "files": [
+    "out/**/*",
+    "package.json",
+    "node_modules/**/*"
+  ],
+  "electronVersion": "44.4.5",
+  "asar": true,
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "scripts/app.ico",
+    "signAndEditExecutable": true
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "perMachine": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "TVBox Desktop",
+    "artifactName": "TVBox-Desktop-Setup-v${version}.exe",
+    "language": 2052
+  },
+  "portable": {
+    "artifactName": "TVBox-Desktop-Portable-v${version}.exe"
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "Anuanshu1",
+    "repo": "tvbox-desktop"
+  }
+}

@@ -8,6 +8,7 @@ android_tools/android_entry.mjs
 *.jks
 *.keystore
 win_stage/
+dist_win/
 *.tmp
 .DS_Store
 Thumbs.db
