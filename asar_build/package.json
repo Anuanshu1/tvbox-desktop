@@ -1,6 +1,6 @@
 {
   "name": "tvbox-desktop",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "TVBox Desktop - 哔哩风高颜值影视聚合客户端",
   "main": "./out/main/index.js",
   "license": "MIT",

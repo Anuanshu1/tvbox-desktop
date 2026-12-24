@@ -17031,18 +17031,30 @@ function mergeResults(results, options = {}) {
       else bucket.push(vod);
     }
   }
+  const hostOfUrl = (u) => {
+    try {
+      return new URL(String(u || "")).host.toLowerCase();
+    } catch {
+      return "";
+    }
+  };
+  const picRank = (v) => {
+    const h = hostOfUrl(v?.vod_pic);
+    const st = h && typeof window !== "undefined" ? window.__tvboxImgHostStats?.[h] : null;
+    if (st && st.cooldownUntil > Date.now() && st.ok === 0) return 3;
+    if (st && st.ok > 0) return 0;
+    if (/wujintupian|ukuapi88/i.test(h)) return 0;
+    if (v?.siteKey === "subo" || /hhmage\.com|jinyingimg\.com|hongniuzyimage\.com|guangsuimage\.com/i.test(h)) return 2;
+    return 1;
+  };
   const merged = [];
   for (const bucket of groups.values()) {
     const bySite = collapseBySite(bucket);
     const [best, ...rest] = bySite;
     const altPics = [];
     const seenPic = /* @__PURE__ */ new Set();
-    // 优先使用非素博等响应较快的图床 CDN，并保留所有备用图床地址用于秒切容灾
-    const picOrder = [...bySite].sort((a2, b2) => {
-      const aSlow = a2.siteKey === "subo" ? 1 : 0;
-      const bSlow = b2.siteKey === "subo" ? 1 : 0;
-      return aSlow - bSlow;
-    });
+    // 优先使用实测可用/运行期成功的图床 CDN，并保留所有备用图床地址用于秒切容灾
+    const picOrder = [...bySite].sort((a2, b2) => picRank(a2) - picRank(b2));
     for (const v of picOrder) {
       const u = (v.vod_pic ?? "").trim();
       if (u && !seenPic.has(u)) {
@@ -17908,10 +17920,47 @@ function posterPaletteOf(name) {
   for (let i = 0; i < s2.length; i++) h = (h * 31 + s2.charCodeAt(i)) >>> 0;
   return POSTER_PALETTES[h % POSTER_PALETTES.length];
 }
+function imgHostOf(url) {
+  try {
+    return new URL(String(url || "")).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function getImgHostStats() {
+  if (typeof window === "undefined") return {};
+  window.__tvboxImgHostStats = window.__tvboxImgHostStats || {};
+  return window.__tvboxImgHostStats;
+}
+function recordImgHostOk(url) {
+  const h = imgHostOf(url);
+  if (!h) return;
+  const stats = getImgHostStats();
+  const prev = stats[h] || { ok: 0, fail: 0, cooldownUntil: 0 };
+  prev.ok++;
+  prev.fail = 0;
+  prev.cooldownUntil = 0;
+  stats[h] = prev;
+}
+function recordImgHostFail(url) {
+  const h = imgHostOf(url);
+  if (!h) return;
+  const stats = getImgHostStats();
+  const prev = stats[h] || { ok: 0, fail: 0, cooldownUntil: 0 };
+  prev.fail++;
+  if (prev.fail >= 2 && prev.ok === 0) {
+    prev.cooldownUntil = Date.now() + 5 * 60 * 1e3;
+  } else if (prev.fail >= 4) {
+    prev.cooldownUntil = Date.now() + 2 * 60 * 1e3;
+  }
+  stats[h] = prev;
+}
 function Poster({ src, srcs, name, className = "", children }) {
   const candidates = reactExports.useMemo(() => {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
+    const stats = getImgHostStats();
+    const now2 = Date.now();
     for (const u of [...Array.isArray(srcs) ? srcs : [], src]) {
       const s2 = (u || "").trim();
       if (s2 && !seen.has(s2)) {
@@ -17919,6 +17968,16 @@ function Poster({ src, srcs, name, className = "", children }) {
         out.push(s2);
       }
     }
+    const rank = (u) => {
+      const h = imgHostOf(u);
+      const st = h ? stats[h] : null;
+      if (st && st.cooldownUntil > now2) return 3;
+      if (st && st.ok > 0) return 0;
+      if (/wujintupian|ukuapi88/i.test(h)) return 0;
+      if (/hhmage\.com|jinyingimg\.com|hongniuzyimage\.com|guangsuimage\.com/i.test(h)) return 2;
+      return 1;
+    };
+    out.sort((a2, b2) => rank(a2) - rank(b2));
     return out;
   }, [src, srcs]);
   const sig = candidates.join("|");
@@ -17933,21 +17992,26 @@ function Poster({ src, srcs, name, className = "", children }) {
   }, [sig]);
   const curSrc = !failedAll && idx < candidates.length ? candidates[idx] : "";
   const advance = reactExports.useCallback(() => {
+    if (curSrc) recordImgHostFail(curSrc);
     if (idx + 1 < candidates.length) {
       setLoaded(false);
       setIdx((n2) => n2 + 1);
     } else {
       setFailedAll(true);
     }
-  }, [idx, candidates.length]);
+  }, [curSrc, idx, candidates.length]);
   reactExports.useEffect(() => {
     if (!curSrc) return;
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      recordImgHostOk(curSrc);
       setLoaded(true);
       return;
     }
-    // 有备用源时 2.2s 秒切下一张；最后一张 4.5s 仍卡住则优雅回退渐变封面，避免永久灰框
-    const waitMs = idx + 1 < candidates.length ? 2200 : 4500;
+    const h = imgHostOf(curSrc);
+    const st = h ? getImgHostStats()[h] : null;
+    const cooled = Boolean(st && st.cooldownUntil > Date.now());
+    // 已确认超时的图床域名且有备用源时 0ms 秒切；否则有备用源 2.2s 切换，最后一张 4.5s 回退渐变封面
+    const waitMs = cooled && idx + 1 < candidates.length ? 30 : idx + 1 < candidates.length ? 2200 : 4500;
     const t = window.setTimeout(() => {
       if (!imgRef.current || !imgRef.current.complete || imgRef.current.naturalWidth === 0) {
         advance();
@@ -17959,7 +18023,10 @@ function Poster({ src, srcs, name, className = "", children }) {
   const [c1, c2] = posterPaletteOf(name);
   const cleanName = (name || "?").trim();
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `poster ${!usable ? "is-fallback" : loaded ? "is-loaded" : "is-loading"} ${className}`, style: !usable ? { background: `linear-gradient(155deg, ${c1}, ${c2})` } : void 0, children: [
-    usable ? /* @__PURE__ */ jsxRuntimeExports.jsx("img", { ref: imgRef, src: curSrc, alt: "", loading: "eager", decoding: "async", referrerPolicy: "no-referrer", draggable: false, onLoad: () => setLoaded(true), onError: advance }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-fallback-box", children: [
+    usable ? /* @__PURE__ */ jsxRuntimeExports.jsx("img", { ref: imgRef, src: curSrc, alt: "", loading: "eager", decoding: "async", referrerPolicy: "no-referrer", draggable: false, onLoad: () => {
+      recordImgHostOk(curSrc);
+      setLoaded(true);
+    }, onError: advance }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-fallback-box", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-fallback-glyph", children: cleanName.slice(0, 1) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-fallback-title", children: cleanName.slice(0, 12) })
     ] }),
@@ -62821,6 +62888,51 @@ function Player2() {
     }),
     [isLocal, accelStats, bufAhead, stallCount, settings?.proxy?.mode, error2, videoErrFlag]
   );
+  reactExports.useEffect(() => {
+    const onKeyDown = (e) => {
+      if (document.body?.classList.contains("tv-focus-active")) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      const a2 = artRef.current;
+      const v = a2?.video;
+      if (!a2 || !v) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (v.paused) void v.play().catch(() => {
+        });
+        else v.pause();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const t = Math.max(0, (v.currentTime || 0) - 10);
+        a2.currentTime = t;
+        a2.notice.show = `快退 10 秒 · ${formatClock(t)}`;
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        const t = dur > 0 ? Math.min(dur, (v.currentTime || 0) + 10) : (v.currentTime || 0) + 10;
+        a2.currentTime = t;
+        a2.notice.show = `快进 10 秒 · ${formatClock(t)}`;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const nv = Math.min(1, (v.volume ?? 1) + 0.05);
+        a2.volume = nv;
+        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const nv = Math.max(0, (v.volume ?? 1) - 0.05);
+        a2.volume = nv;
+        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        a2._tvboxToggleFs?.();
+      } else if (e.key === "Escape" && document.body?.classList.contains("tvbox-fs")) {
+        e.preventDefault();
+        a2._tvboxToggleFs?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   if (loading2 && !detail) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-loading", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }),
@@ -62900,50 +63012,6 @@ function Player2() {
       notify(`切换画中画失败：${err.message}`, "warn");
     }
   };
-  reactExports.useEffect(() => {
-    const onKeyDown = (e) => {
-      if (document.body?.classList.contains("tv-focus-active")) return;
-      const tag = e.target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
-      const a2 = artRef.current;
-      const v = a2?.video;
-      if (!a2 || !v) return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (v.paused) void v.play().catch(() => {});
-        else v.pause();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        const t = Math.max(0, (v.currentTime || 0) - 10);
-        a2.currentTime = t;
-        a2.notice.show = `快退 10 秒 · ${formatClock(t)}`;
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-        const t = dur > 0 ? Math.min(dur, (v.currentTime || 0) + 10) : (v.currentTime || 0) + 10;
-        a2.currentTime = t;
-        a2.notice.show = `快进 10 秒 · ${formatClock(t)}`;
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        const nv = Math.min(1, (v.volume ?? 1) + 0.05);
-        a2.volume = nv;
-        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
-      } else if (e.key === "ArrowDown") {
-        e.preventDefault();
-        const nv = Math.max(0, (v.volume ?? 1) - 0.05);
-        a2.volume = nv;
-        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
-      } else if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        a2._tvboxToggleFs?.();
-      } else if (e.key === "Escape" && document.body?.classList.contains("tvbox-fs")) {
-        e.preventDefault();
-        a2._tvboxToggleFs?.();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
   const episodes = line?.episodes ?? [];
   const prev = epIndex > 0 ? epIndex - 1 : -1;
   const next = epIndex < episodes.length - 1 ? epIndex + 1 : -1;
@@ -65763,7 +65831,7 @@ function App() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: updBusy, onClick: () => void runBannerUpdate(), children: updBusy ? "下载更新中…" : window.api?.isAndroid ? "下载 APK" : "一键更新" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", onClick: () => setUpdBanner(null), children: "稍后" })
       ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "app-content", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Routes, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "app-content", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppErrorBoundary, { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Routes, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/", element: noSources ? /* @__PURE__ */ jsxRuntimeExports.jsx(FirstRun, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "recommend" }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/search", element: /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "browse" }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/detail/:siteKey/:vodId", element: /* @__PURE__ */ jsxRuntimeExports.jsx(Detail, {}) }),
@@ -65774,7 +65842,7 @@ function App() {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/sites", element: /* @__PURE__ */ jsxRuntimeExports.jsx(Sites, {}) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/settings", element: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings2, {}) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "*", element: noSources ? /* @__PURE__ */ jsxRuntimeExports.jsx(FirstRun, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "recommend" }) })
-      ] }) })
+      ] }) }) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmModal, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Toasts, {})
@@ -65848,6 +65916,44 @@ function FirstRun() {
     ] })
   ] }) });
 }
+class AppErrorBoundary extends reactExports.Component {
+  constructor(props) {
+    super(props);
+    this.state = { err: null, lastHash: typeof location !== "undefined" ? location.hash : "" };
+    this._onHash = () => {
+      if (this.state.err && location.hash !== this.state.lastHash) {
+        this.setState({ err: null, lastHash: location.hash });
+      }
+    };
+  }
+  static getDerivedStateFromError(err) {
+    return { err, lastHash: typeof location !== "undefined" ? location.hash : "" };
+  }
+  componentDidCatch(err, info) {
+    console.error("[AppErrorBoundary]", err, info);
+  }
+  componentDidMount() {
+    window.addEventListener("hashchange", this._onHash);
+  }
+  componentWillUnmount() {
+    window.removeEventListener("hashchange", this._onHash);
+  }
+  render() {
+    if (!this.state.err) return this.props.children;
+    const msg = this.state.err?.message || String(this.state.err);
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "empty-state", style: { padding: "48px 20px", textAlign: "center" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 18, fontWeight: 700, marginBottom: 8 }, children: "页面加载遇到异常" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-3 fs-12", style: { marginBottom: 16, wordBreak: "break-all" }, children: msg }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, justifyContent: "center" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-primary btn-sm", onClick: () => {
+          this.setState({ err: null });
+          location.hash = "#/";
+        }, children: "返回首页" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => this.setState({ err: null }), children: "重试当前页" })
+      ] })
+    ] }) });
+  }
+}
 ReactDOM.createRoot(document.getElementById("root")).render(
-  /* @__PURE__ */ jsxRuntimeExports.jsx(React.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(HashRouter, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) }) })
+  /* @__PURE__ */ jsxRuntimeExports.jsx(React.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(HashRouter, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppErrorBoundary, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) }) }) })
 );
