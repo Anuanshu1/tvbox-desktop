@@ -124,7 +124,8 @@ jobs:
           node --check asar_build/out/renderer/assets/index-gjyGiPB_.js
 
       - name: Install runtime dependencies for Electron app
-        run: npm --prefix asar_build install --omit=dev --no-audit --no-fund
+        working-directory: asar_build
+        run: npm install --omit=dev --no-audit --no-fund
 
       - name: Build Windows NSIS installer & Portable EXE
         env:
