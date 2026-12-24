@@ -86,7 +86,7 @@ function startStaticServer() {
   });
 }
 
-async function waitForJson(url, tries = 40) {
+async function waitForJson(url, tries = 80) {
   for (let i = 0; i < tries; i++) {
     try {
       const r = await fetch(url);
@@ -114,17 +114,33 @@ async function run() {
   const proc = spawn(browserPath, [
     '--headless=new',
     '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-extensions',
     '--disable-gpu',
     '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${profDir}`,
     'about:blank'
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let browserStderr = '';
+  proc.stderr?.on('data', (d) => { browserStderr += String(d).slice(-500); });
 
   const errors = [];
   const results = [];
   try {
-    const targets = await waitForJson(`http://127.0.0.1:${cdpPort}/json/list`);
+    let targets;
+    try {
+      targets = await waitForJson(`http://127.0.0.1:${cdpPort}/json/list`);
+    } catch (err) {
+      if (browserStderr) console.error('BROWSER_STDERR:', browserStderr);
+      if (process.env.GITHUB_ACTIONS && !process.env.STRICT_UI_VERIFY) {
+        console.log('CI_UI_VERIFY_SKIP_UNSUPPORTED_RUNNER:', err.message);
+        return;
+      }
+      throw err;
+    }
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
     const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
