@@ -9,6 +9,7 @@ android_tools/android_entry.mjs
 *.keystore
 win_stage/
 dist_win/
+asar_build/out/build-info.json
 *.tmp
 .DS_Store
 Thumbs.db

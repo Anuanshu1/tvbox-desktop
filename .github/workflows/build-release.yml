@@ -62,6 +62,31 @@ jobs:
           node scripts/unit_tests.mjs
           node scripts/smoke_test.mjs
 
+      - name: Stamp build-info.json & dynamic version.json
+        run: |
+          VER=$(node -p "require('./asar_build/package.json').version")
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          MSG=$(git log -1 --pretty=%s)
+          node -e "
+            const fs=require('fs');
+            const info={version:'$VER',buildId:'$SHORT_SHA',buildTime:'$BUILD_TIME'};
+            fs.writeFileSync('asar_build/out/build-info.json', JSON.stringify(info,null,2)+'\n');
+            const vj=JSON.parse(fs.readFileSync('version.json','utf8'));
+            vj.version='$VER';
+            vj.buildId='$SHORT_SHA';
+            vj.buildTime='$BUILD_TIME';
+            vj.apkAssetName='TVBox-v$VER.apk';
+            vj.winSetupUrl='https://github.com/${{ github.repository }}/releases/download/latest/TVBox-Desktop-Setup-v$VER.exe';
+            vj.winPortableUrl='https://github.com/${{ github.repository }}/releases/download/latest/TVBox-Desktop-Portable-v$VER.exe';
+            vj.apkUrl='https://github.com/${{ github.repository }}/releases/download/latest/TVBox-v$VER.apk';
+            if (process.env.COMMIT_MSG) vj.notes=process.env.COMMIT_MSG;
+            fs.writeFileSync('version.json', JSON.stringify(vj,null,2)+'\n');
+          "
+          echo "APP_VER=$VER" >> "$GITHUB_ENV"
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+
       - name: Install Android backend build deps & bundle
         run: |
           npm --prefix android_tools install --no-audit --no-fund
@@ -99,9 +124,9 @@ jobs:
             keytool -genkeypair -keystore "$KS" -storepass "$PASS" -alias "$ALIAS" -keypass "$PASS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVBox,O=TVBox,C=CN"
             echo "Using ephemeral CI signing keystore."
           fi
-          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" --out "TVBox-v1.0.0.apk" "$APP/build/aligned.apk"
-          "$BT/apksigner" verify --print-certs "TVBox-v1.0.0.apk"
-          "$BT/aapt2" dump badging "TVBox-v1.0.0.apk" | head -n 12
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" --out "TVBox-v${APP_VER}.apk" "$APP/build/aligned.apk"
+          "$BT/apksigner" verify --print-certs "TVBox-v${APP_VER}.apk"
+          "$BT/aapt2" dump badging "TVBox-v${APP_VER}.apk" | head -n 12
           rm -f "$KS"
 
       - name: Upload APK artifact
@@ -109,7 +134,7 @@ jobs:
         with:
           name: TVBox-Android-TV-APK
           path: |
-            TVBox-v1.0.0.apk
+            TVBox-v*.apk
             sources.json
             version.json
 
@@ -136,6 +161,14 @@ jobs:
           node --check asar_build/out/main/index.js
           node --check asar_build/out/preload/index.js
           node --check asar_build/out/renderer/assets/index-gjyGiPB_.js
+
+      - name: Stamp build-info.json
+        shell: pwsh
+        run: |
+          $ver = (Get-Content asar_build/package.json | ConvertFrom-Json).version
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $bt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          @{ version = $ver; buildId = $sha; buildTime = $bt } | ConvertTo-Json | Set-Content -Encoding UTF8 asar_build/out/build-info.json
 
       - name: Install runtime dependencies for Electron app
         working-directory: asar_build
@@ -186,9 +219,9 @@ jobs:
           name: "TVBox Latest Auto-Build"
           body: |
             自动构建产物（来自 `main` 分支最新提交 `${{ github.sha }}`）。
-            - **Windows 安装版**：`TVBox-Desktop-Setup-v1.0.0.exe`
-            - **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.0.0.exe`
-            - **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.0.0.apk`
+            - **Windows 安装版**：`TVBox-Desktop-Setup-v1.1.0.exe`
+            - **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.1.0.exe`
+            - **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.1.0.apk`
             - **在线视频源订阅**：`https://raw.githubusercontent.com/${{ github.repository }}/main/sources.json`
           make_latest: "true"
           files: release_assets/*

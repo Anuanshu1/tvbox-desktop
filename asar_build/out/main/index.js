@@ -93,7 +93,10 @@ const IPC = {
   webdavGet: "webdav:get",
   remoteStart: "remote:start",
   remoteStop: "remote:stop",
-  remoteCommand: "remote:command"
+  remoteCommand: "remote:command",
+  updateCheck: "update:check",
+  updateInstall: "update:install",
+  updateProgress: "update:progress"
 };
 const PLACEHOLDERS = [
   ["ac", /\{ac\}/g],
@@ -593,6 +596,7 @@ const DEFAULT_SETTINGS = {
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
   filterCommentary: true,
   filterAds: true,
+  autoCheckUpdate: true,
   epgUrl: "https://epg.112114.xyz/pp.xml",
   testMode: false,
   autoNext: true,
@@ -5340,10 +5344,137 @@ function stopRemotePushServer() {
   remotePushPort = 0;
   return { ok: true };
 }
+const UPDATE_REPO = "Anuanshu1/tvbox-desktop";
+const UPDATE_CHECK_URLS = [
+  `https://github.com/${UPDATE_REPO}/releases/download/latest/version.json`,
+  `https://api.github.com/repos/${UPDATE_REPO}/releases/tags/latest`,
+  `https://raw.githubusercontent.com/${UPDATE_REPO}/main/version.json`,
+  `https://cdn.jsdelivr.net/gh/${UPDATE_REPO}@main/version.json`
+];
+function cmpSemverMain(a, b) {
+  const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+function readBuildInfoMain() {
+  try {
+    const p = typeof __dirname !== "undefined" ? node_path.join(__dirname, "../build-info.json") : "";
+    if (p && typeof node_fs !== "undefined" && node_fs.existsSync(p)) {
+      return JSON.parse(node_fs.readFileSync(p, "utf8"));
+    }
+  } catch {
+  }
+  return {};
+}
+async function checkForUpdate(curVer, curBuildId) {
+  const ts = Date.now();
+  let lastErr = "";
+  for (const base of UPDATE_CHECK_URLS) {
+    try {
+      const url = base.includes("api.github.com") ? base : `${base}?t=${ts}`;
+      const res = await chromiumRequest(url, {
+        method: "GET",
+        headers: { "User-Agent": "TVBox-Desktop-Updater", Accept: "application/json" },
+        timeoutMs: 7e3
+      });
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status}`;
+        continue;
+      }
+      const data = JSON.parse(res.buffer.toString("utf8"));
+      if (base.includes("api.github.com")) {
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const setupAsset = assets.find((a) => /Setup.*\.exe$/i.test(a.name || ""));
+        const portAsset = assets.find((a) => /Portable.*\.exe$/i.test(a.name || ""));
+        const apkAsset = assets.find((a) => /\.apk$/i.test(a.name || ""));
+        const verMatch = /v?(\d+\.\d+\.\d+)/.exec(setupAsset?.name || apkAsset?.name || data.tag_name || "");
+        const ver = verMatch ? verMatch[1] : curVer;
+        const shaMatch = /([0-9a-f]{7,40})/i.exec(data.body || "");
+        const buildId = shaMatch ? shaMatch[1].slice(0, 7) : "";
+        const hasNew = cmpSemverMain(ver, curVer) > 0 || Boolean(buildId && curBuildId && buildId !== curBuildId);
+        return {
+          ok: true,
+          hasNew,
+          curVer,
+          curBuildId,
+          version: ver,
+          buildId,
+          notes: String(data.body || "").slice(0, 260),
+          winSetupUrl: setupAsset?.browser_download_url || "",
+          winPortableUrl: portAsset?.browser_download_url || "",
+          apkUrl: apkAsset?.browser_download_url || "",
+          releaseUrl: data.html_url || `https://github.com/${UPDATE_REPO}/releases/tag/latest`
+        };
+      }
+      const ver = String(data.version || curVer).replace(/^v/i, "");
+      const buildId = String(data.buildId || "").slice(0, 7);
+      const hasNew = cmpSemverMain(ver, curVer) > 0 || Boolean(buildId && curBuildId && buildId !== curBuildId);
+      const releaseUrl = data.latestReleaseUrl || `https://github.com/${UPDATE_REPO}/releases/tag/latest`;
+      return {
+        ok: true,
+        hasNew,
+        curVer,
+        curBuildId,
+        version: ver,
+        buildId,
+        buildTime: data.buildTime || "",
+        notes: String(data.notes || ""),
+        winSetupUrl: data.winSetupUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/TVBox-Desktop-Setup-v${ver}.exe`,
+        winPortableUrl: data.winPortableUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/TVBox-Desktop-Portable-v${ver}.exe`,
+        apkUrl: data.apkUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/${data.apkAssetName || `TVBox-v${ver}.apk`}`,
+        releaseUrl
+      };
+    } catch (err) {
+      lastErr = err?.message || String(err);
+    }
+  }
+  throw new Error(`检查更新失败：${lastErr || "网络不可达"}`);
+}
+async function downloadAndInstallUpdate(downloadUrl) {
+  if (!/^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(String(downloadUrl || ""))) {
+    throw new Error("无效的官方更新下载地址");
+  }
+  const sendProg = (p) => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC.updateProgress, p);
+      }
+    } catch {
+    }
+  };
+  sendProg({ stage: "downloading", percent: 5, text: "正在连接下载更新安装包…" });
+  const res = await chromiumRequest(downloadUrl, {
+    method: "GET",
+    headers: { "User-Agent": "TVBox-Desktop-Updater" },
+    timeoutMs: 18e4
+  });
+  if (!res.ok || !res.buffer || res.buffer.length < 5 * 1024 * 1024) {
+    throw new Error(`下载安装包失败（HTTP ${res.status}，大小 ${res.buffer?.length || 0}）`);
+  }
+  if (res.buffer[0] !== 77 || res.buffer[1] !== 90) {
+    throw new Error("下载的文件不是有效的 Windows 安装程序");
+  }
+  const targetExe = node_path.join(node_os.tmpdir(), `TVBox-Desktop-Setup-${Date.now()}.exe`);
+  node_fs.writeFileSync(targetExe, res.buffer);
+  sendProg({ stage: "launching", percent: 100, text: "下载完成，正在启动安装器…" });
+  const child = node_child_process.spawn(targetExe, [], { detached: true, stdio: "ignore" });
+  child.unref();
+  setTimeout(() => {
+    electron.app.quit();
+  }, 600);
+  return { ok: true, path: targetExe, size: res.buffer.length };
+}
 function registerIpc() {
+  const buildInfo = readBuildInfoMain();
   electron.ipcMain.handle(IPC.appInfo, () => {
     return {
       version: electron.app.getVersion(),
+      buildId: String(buildInfo.buildId || "").slice(0, 7),
+      buildTime: String(buildInfo.buildTime || ""),
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,
@@ -5351,6 +5482,8 @@ function registerIpc() {
       userData: electron.app.getPath("userData")
     };
   });
+  electron.ipcMain.handle(IPC.updateCheck, () => checkForUpdate(electron.app.getVersion(), String(buildInfo.buildId || "").slice(0, 7)));
+  electron.ipcMain.handle(IPC.updateInstall, (_e, url) => downloadAndInstallUpdate(url));
   electron.ipcMain.handle(IPC.openExternal, async (_e, url) => {
     if (!/^https?:\/\//i.test(url)) throw new Error("仅支持打开 http/https 链接");
     await electron.shell.openExternal(url);

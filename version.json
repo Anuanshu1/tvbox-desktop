@@ -1,7 +1,9 @@
 {
-  "version": "1.0.0",
-  "notes": "手机+TCL电视双端通用、13个精选源（8个直连高速实测+5个备用大站）、每页20部极速翻页与多源封面秒切、故障站点自动熔断提速、每次推送自动构建发布",
-  "apkAssetName": "TVBox-v1.0.0.apk",
+  "version": "1.1.0",
+  "buildId": "",
+  "buildTime": "",
+  "notes": "修复 Windows 搜索栏因原生弹窗导致的焦点锁死问题、新增启动自动检查更新与 Windows 一键下载安装更新、修复中文输入法回车误提交",
+  "apkAssetName": "TVBox-v1.1.0.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

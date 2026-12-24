@@ -46,6 +46,12 @@ assert(ren.includes('__tvboxFailover'), 'missing playback auto-failover');
 assert(ren.includes('tvbox-live-favs'), 'missing live channel favorites');
 assert(ren.includes('live-epg-bar'), 'missing live EPG UI');
 assert(ren.includes('qr-push-box'), 'missing LAN QR push UI');
+assert(main.includes('checkForUpdate'), 'missing checkForUpdate');
+assert(main.includes('downloadAndInstallUpdate'), 'missing downloadAndInstallUpdate');
+assert(!ren.includes('window.confirm('), 'native window.confirm causes Electron Windows focus-lock bug');
+assert(ren.includes('ConfirmModal'), 'missing in-app ConfirmModal');
+assert(ren.includes('update-banner'), 'missing auto update banner');
+assert(ren.includes('isComposing'), 'missing IME composition guard in TopBar');
 assert(ren.includes('entering') || ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
 
 // 4. Verify Android hardening

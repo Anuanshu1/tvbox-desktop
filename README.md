@@ -6,9 +6,9 @@
 
 前往本仓库 **[Releases → `latest`](https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest)** 下载最新自动构建产物：
 
-- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.0.0.exe`
-- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.0.0.exe`
-- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.0.0.apk`
+- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.1.0.exe`
+- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.1.0.exe`
+- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.1.0.apk`
 - **在线视频源订阅地址**（在软件「影视源 → 添加订阅」填入一次，后续点「同步」即可秒更源，无需重装）：
   ```text
   https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json

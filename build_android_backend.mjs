@@ -7,6 +7,14 @@ const MAIN_JS = path.join(ROOT, 'asar_build', 'out', 'main', 'index.js');
 const RENDERER_DIR = path.join(ROOT, 'asar_build', 'out', 'renderer');
 const OUT_WEB = path.join(ROOT, 'android_app', 'assets', 'web');
 const TOOLS_DIR = path.join(ROOT, 'android_tools');
+const APP_PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'asar_build', 'package.json'), 'utf8'));
+const BUILD_INFO = (() => {
+  const p = path.join(ROOT, 'asar_build', 'out', 'build-info.json');
+  try {
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {}
+  return { version: APP_PKG.version || '1.1.0', buildId: '', buildTime: '' };
+})();
 
 const lines = fs.readFileSync(MAIN_JS, 'utf8').split(/\r?\n/);
 const slice = (start1, end1) => lines.slice(start1 - 1, end1).join('\n');
@@ -311,13 +319,69 @@ async function pickAndroidJsonFile() {
 window.api = {
   isAndroid: true,
   info: async () => ({
-    version: '1.0.0',
+    version: ${JSON.stringify(APP_PKG.version || '1.1.0')},
+    buildId: ${JSON.stringify(String(BUILD_INFO.buildId || '').slice(0, 7))},
+    buildTime: ${JSON.stringify(String(BUILD_INFO.buildTime || ''))},
     electron: 'Android',
     chrome: navigator.userAgent,
     node: 'Android WebView',
     platform: 'Android',
     userData: 'Android App Storage'
   }),
+  update: {
+    check: async () => {
+      const curVer = ${JSON.stringify(APP_PKG.version || '1.1.0')};
+      const curBuildId = ${JSON.stringify(String(BUILD_INFO.buildId || '').slice(0, 7))};
+      const cmp = (a, b) => {
+        const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+        const pb = String(b || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+        for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+          const d = (pa[i] || 0) - (pb[i] || 0);
+          if (d !== 0) return d;
+        }
+        return 0;
+      };
+      const urls = [
+        'https://github.com/Anuanshu1/tvbox-desktop/releases/download/latest/version.json?t=' + Date.now(),
+        'https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/version.json?t=' + Date.now(),
+        'https://cdn.jsdelivr.net/gh/Anuanshu1/tvbox-desktop@main/version.json?t=' + Date.now()
+      ];
+      let lastErr = '';
+      for (const u of urls) {
+        try {
+          const text = await fetchText(u, { timeout: 7 });
+          const data = JSON.parse(text);
+          const ver = String(data.version || curVer).replace(/^v/i, '');
+          const buildId = String(data.buildId || '').slice(0, 7);
+          const hasNew = cmp(ver, curVer) > 0 || Boolean(buildId && curBuildId && buildId !== curBuildId);
+          return {
+            ok: true,
+            hasNew,
+            curVer,
+            curBuildId,
+            version: ver,
+            buildId,
+            buildTime: data.buildTime || '',
+            notes: String(data.notes || ''),
+            apkUrl: data.apkUrl || ('https://github.com/Anuanshu1/tvbox-desktop/releases/download/latest/' + (data.apkAssetName || ('TVBox-v' + ver + '.apk'))),
+            releaseUrl: data.latestReleaseUrl || 'https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest'
+          };
+        } catch (e) {
+          lastErr = e?.message || String(e);
+        }
+      }
+      throw new Error('检查更新失败：' + lastErr);
+    },
+    install: async (url) => {
+      if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openExternal === 'function') {
+        globalThis.AndroidHost.openExternal(String(url));
+      } else {
+        window.open(url, '_blank');
+      }
+      return { ok: true };
+    },
+    onProgress: () => () => {}
+  },
   openExternal: async (url) => {
     if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openExternal === 'function') {
       globalThis.AndroidHost.openExternal(String(url));

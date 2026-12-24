@@ -64,7 +64,10 @@ const IPC = {
   webdavGet: "webdav:get",
   remoteStart: "remote:start",
   remoteStop: "remote:stop",
-  remoteCommand: "remote:command"
+  remoteCommand: "remote:command",
+  updateCheck: "update:check",
+  updateInstall: "update:install",
+  updateProgress: "update:progress"
 };
 const api = {
   info: () => electron.ipcRenderer.invoke(IPC.appInfo),
@@ -163,6 +166,15 @@ const api = {
     summarize: (input) => electron.ipcRenderer.invoke(IPC.aiSummary, input),
     /** frames 是渲染进程从 <video> 抽的帧，走 IPC 传给主进程拼成多模态请求 */
     summarizeVisual: (input, frames) => electron.ipcRenderer.invoke(IPC.aiSummaryVisual, input, frames)
+  },
+  update: {
+    check: () => electron.ipcRenderer.invoke(IPC.updateCheck),
+    install: (url) => electron.ipcRenderer.invoke(IPC.updateInstall, url),
+    onProgress: (cb) => {
+      const listener = (_e, p) => cb(p);
+      electron.ipcRenderer.on(IPC.updateProgress, listener);
+      return () => electron.ipcRenderer.removeListener(IPC.updateProgress, listener);
+    }
   },
   proxy: {
     status: () => electron.ipcRenderer.invoke(IPC.proxyStatus)

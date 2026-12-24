@@ -17731,6 +17731,42 @@ function Sidebar() {
     ) })
   ] });
 }
+let confirmResolver = null;
+let confirmSetter = null;
+function askConfirm(message, title = "操作确认") {
+  return new Promise((resolve) => {
+    if (!confirmSetter) {
+      resolve(true);
+      return;
+    }
+    confirmResolver = resolve;
+    confirmSetter({ title, message });
+  });
+}
+function ConfirmModal() {
+  const [state, setState] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    confirmSetter = setState;
+    return () => {
+      confirmSetter = null;
+    };
+  }, []);
+  if (!state) return null;
+  const finish = (ok) => {
+    const r = confirmResolver;
+    confirmResolver = null;
+    setState(null);
+    if (r) r(ok);
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "confirm-overlay", onClick: () => finish(false), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "confirm-card", onClick: (e) => e.stopPropagation(), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "confirm-title", children: state.title }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "confirm-msg", children: state.message }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "confirm-actions", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => finish(false), children: "取消" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", autoFocus: true, onClick: () => finish(true), children: "确认" })
+    ] })
+  ] }) });
+}
 function TopBar() {
   const navigate = useNavigate();
   const location2 = useLocation();
@@ -17739,6 +17775,7 @@ function TopBar() {
   const syncing = useApp((s2) => s2.syncing);
   const [keyword, setKeyword] = reactExports.useState("");
   const [isMobileWin, setIsMobileWin] = reactExports.useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
+  const lastWdRef = reactExports.useRef("");
   const busy = Object.keys(syncing).length > 0;
   reactExports.useEffect(() => {
     const onResize = () => setIsMobileWin(window.innerWidth <= 768);
@@ -17747,34 +17784,49 @@ function TopBar() {
   }, []);
   reactExports.useEffect(() => {
     const wd = new URLSearchParams(location2.search).get("wd") ?? "";
-    if (wd) setKeyword(wd);
-    else if (location2.pathname === "/") setKeyword("");
-  }, [location2]);
+    if (wd && wd !== lastWdRef.current) {
+      lastWdRef.current = wd;
+      setKeyword(wd);
+    } else if (!wd && lastWdRef.current && location2.pathname === "/") {
+      lastWdRef.current = "";
+      setKeyword("");
+    }
+  }, [location2.pathname, location2.search]);
   function submit() {
     const wd = keyword.trim();
     if (!wd) return;
+    lastWdRef.current = wd;
     navigate(`/?tab=search&wd=${encodeURIComponent(wd)}`);
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "topbar", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-box", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "search-box", onSubmit: (e) => {
+      e.preventDefault();
+      submit();
+    }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "search-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 15 }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
+          type: "search",
+          name: "search",
+          autoComplete: "off",
+          spellCheck: false,
           value: keyword,
           placeholder: isMobileWin ? "搜索影片、剧集…" : "搜索电影、剧集、动漫、综艺…",
           onChange: (e) => setKeyword(e.target.value),
           onKeyDown: (e) => {
-            if (e.key === "Enter") submit();
+            if (e.key === "Enter" && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+              submit();
+            }
           }
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "button",
         {
-          type: "button",
+          type: "submit",
           className: "search-submit-btn",
-          onClick: submit,
           children: "搜索"
         }
       )
@@ -63842,8 +63894,8 @@ function Library() {
               type: "button",
               className: "btn btn-sm btn-ghost",
               title: group.items.length > 1 ? "删除这部片在所有源上的记录" : "从历史里删除",
-              onClick: () => {
-                if (group.items.length > 1 && !window.confirm(`删除「${group.name}」在 ${group.items.length} 个源上的观看记录？`)) {
+              onClick: async () => {
+                if (group.items.length > 1 && !(await askConfirm(`删除「${group.name}」在 ${group.items.length} 个源上的观看记录？`))) {
                   return;
                 }
                 void removeHistory(group.key);
@@ -63899,8 +63951,8 @@ function Library() {
           {
             type: "button",
             className: "btn btn-ghost btn-sm",
-            onClick: () => {
-              if (window.confirm("清空全部收藏？")) void clearFavorites();
+            onClick: async () => {
+              if (await askConfirm("清空全部收藏？")) void clearFavorites();
             },
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 }),
@@ -63913,8 +63965,8 @@ function Library() {
           {
             type: "button",
             className: "btn btn-ghost btn-sm",
-            onClick: () => {
-              if (window.confirm("清空全部观看记录？")) void clearHistory();
+            onClick: async () => {
+              if (await askConfirm("清空全部观看记录？")) void clearHistory();
             },
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 }),
@@ -64202,7 +64254,7 @@ function Settings2() {
     if (!name.trim()) setName(guessName(picked));
   }
   async function remove2(source) {
-    if (!window.confirm(`确定要删除配置源「${source.name}」吗？该操作不影响磁盘上的原始文件。`)) return;
+    if (!(await askConfirm(`确定要删除配置源「${source.name}」吗？该操作不影响磁盘上的原始文件。`))) return;
     await window.api.sources.remove(source.id);
     await refreshAll();
     notify(`已删除「${source.name}」`, "success");
@@ -64455,7 +64507,7 @@ function Settings2() {
                   className: `btn btn-sm ${settings?.testMode ? "" : "btn-ghost"}`,
                   onClick: async () => {
                     if (!settings?.testMode) {
-                      const ok = window.confirm("警告：测试模式包含未经充分验证的实验性功能与接口，开启后可能存在加载不稳定、兼容性异常、响应缓慢或界面波动等问题。\n\n是否确认进入测试模式？");
+                      const ok = await askConfirm("实验性模式包含未经充分验证的功能与接口，开启后可能存在加载不稳定、兼容性异常、响应缓慢或界面波动等问题。是否确认进入测试模式？", "警告");
                       if (!ok) return;
                       await updateSettings({ testMode: true });
                       void useApp.getState().loadCategories();
@@ -64521,6 +64573,8 @@ function PlaybackPrefSection({ settings, onPatch }) {
 function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings }) {
   const [checking, setChecking] = reactExports.useState(false);
   const [updateInfo, setUpdateInfo] = reactExports.useState(null);
+  const [installingUpd, setInstallingUpd] = reactExports.useState(false);
+  const [updProg, setUpdProg] = reactExports.useState("");
   const [importingSrc, setImportingSrc] = reactExports.useState(false);
   const [davBusy, setDavBusy] = reactExports.useState(false);
   const [davUrl, setDavUrl] = reactExports.useState(settings?.webdav?.url || "");
@@ -64627,17 +64681,44 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
   const checkUpdate = async () => {
     setChecking(true);
     try {
-      const r = await fetch(`${OFFICIAL_REPO_RAW}/version.json?t=${Date.now()}`, { cache: "no-store" });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const remote = await r.json();
-      const curVer = info2?.version || "1.0.0";
-      const hasNew = compareSemver(remote.version, curVer) > 0;
-      setUpdateInfo({ hasNew, curVer, ...remote });
-      notify(hasNew ? `发现新版本 v${remote.version}` : `当前已是最新版本 v${curVer}`, hasNew ? "success" : "info");
+      let infoRes;
+      if (window.api?.update?.check) {
+        infoRes = await window.api.update.check();
+      } else {
+        const r = await fetch(`${OFFICIAL_REPO_RAW}/version.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const remote = await r.json();
+        const curVer = info2?.version || "1.1.0";
+        infoRes = { hasNew: compareSemver(remote.version, curVer) > 0, curVer, ...remote };
+      }
+      setUpdateInfo(infoRes);
+      notify(infoRes.hasNew ? `发现新版本 v${infoRes.version}${infoRes.buildId ? ` (${infoRes.buildId})` : ""}` : `当前已是最新版本 v${infoRes.curVer}`, infoRes.hasNew ? "success" : "info");
     } catch (err) {
       notify(`检查更新失败：${err.message}`, "warn");
     } finally {
       setChecking(false);
+    }
+  };
+  const installUpdate = async (infoObj) => {
+    const targetUrl = window.api?.isAndroid ? (infoObj?.apkUrl || infoObj?.releaseUrl) : (infoObj?.winSetupUrl || infoObj?.releaseUrl);
+    if (!targetUrl) return;
+    if (window.api?.update?.install) {
+      setInstallingUpd(true);
+      setUpdProg(window.api?.isAndroid ? "正在打开下载…" : "正在后台下载安装器…");
+      const off = window.api.update.onProgress?.((p) => {
+        if (p?.text) setUpdProg(p.text);
+      });
+      try {
+        await window.api.update.install(targetUrl);
+        if (!window.api?.isAndroid) notify("下载完成，正在启动安装器更新…", "success");
+      } catch (err) {
+        notify(`更新失败：${err.message}`, "danger");
+      } finally {
+        off?.();
+        setInstallingUpd(false);
+      }
+    } else {
+      void window.api.openExternal(targetUrl);
     }
   };
   const importOfficialSources = async () => {
@@ -64731,17 +64812,20 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: checking, onClick: () => void checkUpdate(), children: checking ? "检查中…" : "检查更新" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${settings?.autoCheckUpdate !== false ? "active" : ""}`, onClick: () => void updateSettings({ autoCheckUpdate: settings?.autoCheckUpdate === false }), children: settings?.autoCheckUpdate !== false ? "启动自动检查：开" : "启动自动检查：关" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void window.api.openExternal(OFFICIAL_RELEASE_URL), children: "打开下载页" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: importingSrc, onClick: () => void importOfficialSources(), children: importingSrc ? "导入同步中…" : "一键导入在线精选源" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void exportBackup(), children: "导出备份" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => importRef.current?.click(), children: "导入备份" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: importRef, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: (e) => void importBackup(e) })
       ] }),
-      updateInfo ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `banner ${updateInfo.hasNew ? "banner-success" : "banner-info"}`, style: { marginTop: 10 }, children: [
+      updateInfo ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `banner ${updateInfo.hasNew ? "banner-success" : "banner-info"}`, style: { marginTop: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: updateInfo.hasNew ? `发现新版本 v${updateInfo.version}` : `当前已是最新版本 v${updateInfo.curVer}` }),
-          updateInfo.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updateInfo.notes }) : null
-        ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: updateInfo.hasNew ? `发现新版本 v${updateInfo.version}${updateInfo.buildId ? ` (${updateInfo.buildId})` : ""}` : `当前已是最新版本 v${updateInfo.curVer}${updateInfo.curBuildId ? ` (${updateInfo.curBuildId})` : ""}` }),
+          updateInfo.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updateInfo.notes }) : null,
+          updProg ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updProg }) : null
+        ] }),
+        updateInfo.hasNew ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: installingUpd, onClick: () => void installUpdate(updateInfo), children: installingUpd ? "下载更新中…" : window.api?.isAndroid ? "下载更新 APK" : "一键下载并更新" }) : null
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "qr-push-box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
@@ -64847,7 +64931,7 @@ function ParseSettingsSection() {
     }
   };
   const remove2 = async (item) => {
-    if (!window.confirm(`删除解析接口「${item.name}」？`)) return;
+    if (!(await askConfirm(`删除解析接口「${item.name}」？`))) return;
     setList(await window.api.parse.remove(item.url));
     notify("已删除", "success");
   };
@@ -65594,11 +65678,50 @@ function App() {
   const ready = useApp((s2) => s2.ready);
   const init = useApp((s2) => s2.init);
   const sources = useApp((s2) => s2.sources);
+  const settings = useApp((s2) => s2.settings);
   const notify = useApp((s2) => s2.notify);
   const navigate = useNavigate();
+  const [updBanner, setUpdBanner] = reactExports.useState(null);
+  const [updBusy, setUpdBusy] = reactExports.useState(false);
+  const [updText, setUpdText] = reactExports.useState("");
   reactExports.useEffect(() => {
     void init();
   }, [init]);
+  reactExports.useEffect(() => {
+    if (!ready || settings?.autoCheckUpdate === false || !window.api?.update?.check) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      void window.api.update.check().then((res) => {
+        if (alive && res?.hasNew) setUpdBanner(res);
+      }).catch(() => {});
+    }, 3e3);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [ready, settings?.autoCheckUpdate]);
+  const runBannerUpdate = async () => {
+    if (!updBanner) return;
+    const u = window.api?.isAndroid ? (updBanner.apkUrl || updBanner.releaseUrl) : (updBanner.winSetupUrl || updBanner.releaseUrl);
+    if (!u) return;
+    if (window.api?.update?.install) {
+      setUpdBusy(true);
+      setUpdText(window.api?.isAndroid ? "正在打开下载…" : "正在后台下载安装器…");
+      const off = window.api.update.onProgress?.((p) => {
+        if (p?.text) setUpdText(p.text);
+      });
+      try {
+        await window.api.update.install(u);
+      } catch (err) {
+        notify(`更新失败：${err.message}`, "danger");
+      } finally {
+        off?.();
+        setUpdBusy(false);
+      }
+    } else {
+      void window.api.openExternal(u);
+    }
+  };
   reactExports.useEffect(() => {
     if (!window.api?.remote?.onCommand) return;
     return window.api.remote.onCommand(async (cmd) => {
@@ -65628,6 +65751,18 @@ function App() {
     /* @__PURE__ */ jsxRuntimeExports.jsx(Sidebar, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "app-main", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(TopBar, {}),
+      updBanner ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "update-banner", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grow", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("b", { children: [
+            "发现新版本 v",
+            updBanner.version,
+            updBanner.buildId ? ` (${updBanner.buildId})` : ""
+          ] }),
+          updText || updBanner.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fs-12", style: { marginLeft: 8, opacity: 0.9 }, children: updText || updBanner.notes }) : null
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: updBusy, onClick: () => void runBannerUpdate(), children: updBusy ? "下载更新中…" : window.api?.isAndroid ? "下载 APK" : "一键更新" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", onClick: () => setUpdBanner(null), children: "稍后" })
+      ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "app-content", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Routes, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/", element: noSources ? /* @__PURE__ */ jsxRuntimeExports.jsx(FirstRun, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "recommend" }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "/search", element: /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "browse" }) }),
@@ -65641,6 +65776,7 @@ function App() {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Route, { path: "*", element: noSources ? /* @__PURE__ */ jsxRuntimeExports.jsx(FirstRun, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(Home, { initialTab: "recommend" }) })
       ] }) })
     ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmModal, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Toasts, {})
   ] });
 }
