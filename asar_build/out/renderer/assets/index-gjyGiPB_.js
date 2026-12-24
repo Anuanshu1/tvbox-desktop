@@ -17123,6 +17123,24 @@ function findSourceGroup(results, current, siteNames, filterCommentary = true) {
   return out;
 }
 let toastSeq = 0;
+const HIDDEN_CAT_RE = /(理论|伦理|情色|成人|福利)/;
+function isHiddenCatName(name) {
+  return HIDDEN_CAT_RE.test(String(name ?? ""));
+}
+function compareSemver(a2, b) {
+  const pa = String(a2 || "0").replace(/^v/i, "").split(".").map((n2) => Number.parseInt(n2, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n2) => Number.parseInt(n2, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+function srtToVtt(text) {
+  const clean = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const body = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  return /^WEBVTT/i.test(body.trim()) ? body : `WEBVTT\n\n${body}`;
+}
 const useApp = create((set, get2) => ({
   ready: false,
   info: null,
@@ -17227,7 +17245,11 @@ const useApp = create((set, get2) => ({
   },
   async updateSettings(patch) {
     const settings = await window.api.settings.set(patch);
-    set({ settings });
+    if (patch && "testMode" in patch) {
+      set({ settings, ...staleCatalog() });
+    } else {
+      set({ settings });
+    }
     applyTheme(settings);
   },
   async setSiteEnabled(key, enabled) {
@@ -18394,10 +18416,11 @@ function Search({ embedded = false, onBackRecommend } = {}) {
           categories,
           loading: categoriesLoading,
           active: browse.bucket,
-          onPick: (name) => {
-            const bucket = categories.find((c) => c.name === name);
-            void browseCategory(name, bucket && bucket.subs.length > 1 ? bucket.subs[0].name : "");
-          }
+        onPick: (name) => {
+          const bucket = categories.find((c) => c.name === name);
+          const firstSub = bucket?.subs?.find((x) => Boolean(settings?.testMode) || !isHiddenCatName(x.name));
+          void browseCategory(name, bucket && bucket.subs.length > 1 && firstSub ? firstSub.name : "");
+        }
         }
       ),
       browse.bucket ? /* @__PURE__ */ jsxRuntimeExports.jsx(SubBar, {}) : null,
@@ -18624,9 +18647,12 @@ function PaginationBar({ page, pageCount, loading: loading2, error: error2, show
 function SubBar() {
   const categories = useApp((s2) => s2.categories);
   const browse = useApp((s2) => s2.browse);
+  const settings = useApp((s2) => s2.settings);
   const browseCategory = useApp((s2) => s2.browseCategory);
   const bucket = categories.find((c) => c.name === browse.bucket);
-  if (!bucket || bucket.subs.length < 2) return null;
+  const testMode = Boolean(settings?.testMode);
+  const visibleSubs = (bucket?.subs ?? []).filter((s2) => testMode || !isHiddenCatName(s2.name));
+  if (!bucket || visibleSubs.length < 2) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "browse-sub-row", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "browse-row-label", children: "类型" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "browse-sub-pills", children: [
@@ -18639,7 +18665,7 @@ function SubBar() {
           children: "全部"
         }
       ),
-      bucket.subs.map((s2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      visibleSubs.map((s2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
         {
           type: "button",
@@ -62204,6 +62230,46 @@ function Player2() {
   const [accelStats, setAccelStats] = reactExports.useState(null);
   const [videoErrFlag, setVideoErrFlag] = reactExports.useState(false);
   const [retrySeq, setRetrySeq] = reactExports.useState(0);
+  const [autoNextSec, setAutoNextSec] = reactExports.useState(0);
+  const [subName, setSubName] = reactExports.useState("");
+  const autoNextTimerRef = reactExports.useRef(null);
+  const subInputRef = reactExports.useRef(null);
+  const subBlobUrlRef = reactExports.useRef("");
+  const skipOutroFiredRef = reactExports.useRef(false);
+  const cancelAutoNext = reactExports.useCallback(() => {
+    if (autoNextTimerRef.current) {
+      clearInterval(autoNextTimerRef.current);
+      autoNextTimerRef.current = null;
+    }
+    setAutoNextSec(0);
+  }, []);
+  const startAutoNext = reactExports.useCallback((nextIdx) => {
+    if (nextIdx < 0 || autoNextTimerRef.current) return;
+    let left = 3;
+    setAutoNextSec(left);
+    autoNextTimerRef.current = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(autoNextTimerRef.current);
+        autoNextTimerRef.current = null;
+        setAutoNextSec(0);
+        navigate(`/play/${encodeURIComponent(siteKey)}/${encodeURIComponent(vodId)}/${lineIndex}/${nextIdx}`);
+      } else {
+        setAutoNextSec(left);
+      }
+    }, 1e3);
+  }, [navigate, siteKey, vodId, lineIndex]);
+  reactExports.useEffect(() => {
+    skipOutroFiredRef.current = false;
+    cancelAutoNext();
+    return () => {
+      cancelAutoNext();
+      if (subBlobUrlRef.current) {
+        URL.revokeObjectURL(subBlobUrlRef.current);
+        subBlobUrlRef.current = "";
+      }
+    };
+  }, [siteKey, vodId, lineIndex, epIndex, cancelAutoNext]);
   const detail = isLocal ? localDetail : details[detailKey(siteKey, vodId)];
   const site = sites.find((s2) => s2.key === siteKey);
   const line = detail?.lines[lineIndex];
@@ -62363,8 +62429,59 @@ function Player2() {
           art.notice.show = `已从上次位置 ${formatClock(target)} 续播`;
         }
       };
-      art.on("ready", tryResumeSeek);
-      art.on("video:loadedmetadata", tryResumeSeek);
+      const skipIntro = Math.max(0, Number(settings?.skipIntroSec) || 0);
+      let skipIntroDone = false;
+      const savedSpeed = Number(settings?.defaultSpeed) || 1;
+      const savedVol = Number(settings?.defaultVolume);
+      const applyPrefs = () => {
+        const v = art?.video;
+        if (!v) return;
+        if (savedSpeed > 0 && savedSpeed !== 1 && Math.abs((v.playbackRate || 1) - savedSpeed) > 0.01) {
+          try {
+            v.playbackRate = savedSpeed;
+            art.playbackRate = savedSpeed;
+          } catch {
+          }
+        }
+        if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol < 100) {
+          try {
+            const frac = Math.max(0, Math.min(1, savedVol / 100));
+            v.volume = frac;
+            art.volume = frac;
+          } catch {
+          }
+        }
+        if (!skipIntroDone && pendingResume === 0 && !restartPlay && skipIntro > 0 && (v.currentTime || 0) < 3) {
+          const dur = Number.isFinite(v.duration) ? v.duration : 0;
+          if (!dur || dur > skipIntro + 15) {
+            skipIntroDone = true;
+            try {
+              v.currentTime = skipIntro;
+              art.currentTime = skipIntro;
+              art.notice.show = `已自动跳过片头 ${skipIntro} 秒`;
+            } catch {
+            }
+          }
+        }
+      };
+      art.on("ready", () => {
+        tryResumeSeek();
+        applyPrefs();
+      });
+      const origAlertVol = Number(settings?.defaultVolume);
+      void origAlertVol;
+      art.on("video:ratechange", () => {
+        const v = art?.video;
+        if (!v) return;
+        const r = Number(v.playbackRate) || 1;
+        if (Math.abs(r - (Number(useApp.getState().settings?.defaultSpeed) || 1)) > 0.01) {
+          void useApp.getState().updateSettings({ defaultSpeed: r });
+        }
+      });
+      art.on("video:loadedmetadata", () => {
+        tryResumeSeek();
+        applyPrefs();
+      });
       art.on("video:canplay", tryResumeSeek);
       art.on("video:playing", tryResumeSeek);
       art.on("video:waiting", () => {
@@ -62379,9 +62496,27 @@ function Player2() {
         );
       });
       if (pendingResume === 0) save(true);
-      art.on("video:timeupdate", () => save());
+      art.on("video:timeupdate", () => {
+        save();
+        const v = art?.video;
+        const autoNextOn = settings?.autoNext !== false;
+        const outroSec = Math.max(0, Number(settings?.skipOutroSec) || 0);
+        const totalEps = detail?.lines?.[lineIndex]?.episodes?.length ?? 0;
+        const nextEp = epIndex < totalEps - 1 ? epIndex + 1 : -1;
+        if (autoNextOn && outroSec > 0 && nextEp >= 0 && !skipOutroFiredRef.current && v && Number.isFinite(v.duration) && v.duration > outroSec + 20 && v.currentTime >= v.duration - outroSec) {
+          skipOutroFiredRef.current = true;
+          startAutoNext(nextEp);
+        }
+      });
       art.on("video:pause", () => save(true));
-      art.on("video:ended", () => save(true));
+      art.on("video:ended", () => {
+        save(true);
+        const totalEps = detail?.lines?.[lineIndex]?.episodes?.length ?? 0;
+        const nextEp = epIndex < totalEps - 1 ? epIndex + 1 : -1;
+        if (settings?.autoNext !== false && nextEp >= 0) {
+          startAutoNext(nextEp);
+        }
+      });
     };
     const boot = async () => {
       if (isDirectMedia(raw)) {
@@ -62546,6 +62681,94 @@ function Player2() {
       }
     ) });
   }
+  const onPickSubtitle = async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const vtt = srtToVtt(text);
+      if (subBlobUrlRef.current) URL.revokeObjectURL(subBlobUrlRef.current);
+      const blob = new Blob([vtt], { type: "text/vtt" });
+      const blobUrl = URL.createObjectURL(blob);
+      subBlobUrlRef.current = blobUrl;
+      const v = artRef.current?.video;
+      if (v) {
+        [...v.querySelectorAll('track[data-tvbox-sub="1"]')].forEach((n2) => n2.remove());
+        const tr = document.createElement("track");
+        tr.kind = "subtitles";
+        tr.label = file.name;
+        tr.srclang = "zh";
+        tr.src = blobUrl;
+        tr.default = true;
+        tr.setAttribute("data-tvbox-sub", "1");
+        v.appendChild(tr);
+        if (tr.track) tr.track.mode = "showing";
+      }
+      setSubName(file.name);
+      notify(`已加载字幕：${file.name}`, "success");
+    } catch (err) {
+      notify(`加载字幕失败：${err.message}`, "danger");
+    } finally {
+      e.target.value = "";
+    }
+  };
+  const togglePip = async () => {
+    const v = artRef.current?.video;
+    if (!v || !document.pictureInPictureEnabled) {
+      notify("当前环境不支持画中画", "warn");
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await v.requestPictureInPicture();
+    } catch (err) {
+      notify(`切换画中画失败：${err.message}`, "warn");
+    }
+  };
+  reactExports.useEffect(() => {
+    const onKeyDown = (e) => {
+      if (document.body?.classList.contains("tv-focus-active")) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      const a2 = artRef.current;
+      const v = a2?.video;
+      if (!a2 || !v) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (v.paused) void v.play().catch(() => {});
+        else v.pause();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const t = Math.max(0, (v.currentTime || 0) - 10);
+        a2.currentTime = t;
+        a2.notice.show = `快退 10 秒 · ${formatClock(t)}`;
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        const t = dur > 0 ? Math.min(dur, (v.currentTime || 0) + 10) : (v.currentTime || 0) + 10;
+        a2.currentTime = t;
+        a2.notice.show = `快进 10 秒 · ${formatClock(t)}`;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const nv = Math.min(1, (v.volume ?? 1) + 0.05);
+        a2.volume = nv;
+        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const nv = Math.max(0, (v.volume ?? 1) - 0.05);
+        a2.volume = nv;
+        a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        a2._tvboxToggleFs?.();
+      } else if (e.key === "Escape" && document.body?.classList.contains("tvbox-fs")) {
+        e.preventDefault();
+        a2._tvboxToggleFs?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const episodes = line?.episodes ?? [];
   const prev = epIndex > 0 ? epIndex - 1 : -1;
   const next = epIndex < episodes.length - 1 ? epIndex + 1 : -1;
@@ -62574,6 +62797,18 @@ function Player2() {
           resolving ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-stage-note", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }),
             "这条线路给的不是直链，正在换播放地址…"
+          ] }) : null,
+          autoNextSec > 0 && next >= 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "auto-next-banner", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              autoNextSec,
+              " 秒后自动播放下一集：",
+              episodes[next]?.name ?? `第 ${next + 1} 集`
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", onClick: () => {
+              cancelAutoNext();
+              goTo(next);
+            }, children: "立即播放" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: cancelAutoNext, children: "取消" })
           ] }) : null
         ] }),
         !resolving && resolveNote ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-note", children: [
@@ -62608,6 +62843,13 @@ function Player2() {
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "maximize", size: 13 }),
             " 横屏全屏"
           ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => void togglePip(), children: [
+            "画中画"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => subInputRef.current?.click(), title: subName || "加载本地 .srt / .vtt 字幕", children: [
+            subName ? "已载字幕" : "外挂字幕"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: subInputRef, type: "file", accept: ".srt,.vtt,text/vtt", style: { display: "none" }, onChange: (e) => void onPickSubtitle(e) }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => void openExternal(), children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "external", size: 13 }),
             " 外部播放器"
@@ -63992,6 +64234,8 @@ function Settings2() {
           ] })
         ] })
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(PlaybackPrefSection, { settings, onPatch: updateSettings }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(UpdateAndBackupSection, { info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "关于" }),
@@ -64016,10 +64260,200 @@ function Settings2() {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "开源组件" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-value", children: "Electron · React · ArtPlayer · hls.js · cheerio" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv test-mode-row", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "测试模式" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv-value hstack", style: { gap: 8, flexWrap: "wrap" }, children: [
+              settings?.testMode ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-warn", children: "已开启" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3 fs-12", children: "默认关闭" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  className: `btn btn-sm ${settings?.testMode ? "" : "btn-ghost"}`,
+                  onClick: async () => {
+                    if (!settings?.testMode) {
+                      const ok = window.confirm("警告：测试模式包含未经充分验证的实验性功能与接口，开启后可能存在加载不稳定、兼容性异常、响应缓慢或界面波动等问题。\n\n是否确认进入测试模式？");
+                      if (!ok) return;
+                      await updateSettings({ testMode: true });
+                      void useApp.getState().loadCategories();
+                      notify("已进入测试模式（可能存在不稳定情况，可在设置中随时关闭）", "warn");
+                    } else {
+                      await updateSettings({ testMode: false });
+                      void useApp.getState().loadCategories();
+                      notify("已退出测试模式", "info");
+                    }
+                  },
+                  children: settings?.testMode ? "退出测试模式" : "测试"
+                }
+              )
+            ] })
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "banner banner-info", style: { marginTop: 12 }, children: "本软件是纯粹的空壳播放器，不内置、不提供、不分发任何影视内容。请自行添加合法的配置源。" })
       ] })
+    ] })
+  ] });
+}
+const OFFICIAL_REPO_RAW = "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main";
+const OFFICIAL_RELEASE_URL = "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest";
+function PlaybackPrefSection({ settings, onPatch }) {
+  if (!settings) return null;
+  const autoNext = settings.autoNext !== false;
+  const skipIntroSec = Math.max(0, Number(settings.skipIntroSec) || 0);
+  const skipOutroSec = Math.max(0, Number(settings.skipOutroSec) || 0);
+  const defaultSpeed = Number(settings.defaultSpeed) || 1;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "播放偏好" }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-row", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 180px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "自动连播下一集" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `chip ${autoNext ? "active" : ""}`, onClick: () => void onPatch({ autoNext: !autoNext }), children: [
+            autoNext ? "已开启" : "已关闭"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", children: "本集播完 3 秒后自动切下一集" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 150px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "跳过片头（秒）" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", type: "number", min: 0, max: 300, value: skipIntroSec, onChange: (e) => void onPatch({ skipIntroSec: clampInt(e.target.value, 0, 300, 0) }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 150px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "跳过片尾（秒）" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", type: "number", min: 0, max: 300, value: skipOutroSec, onChange: (e) => void onPatch({ skipOutroSec: clampInt(e.target.value, 0, 300, 0) }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 150px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "默认倍速" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: "input", value: String(defaultSpeed), onChange: (e) => void onPatch({ defaultSpeed: Number(e.target.value) || 1 }), children: [0.5, 0.75, 1, 1.25, 1.5, 2].map((sp) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: String(sp), children: sp === 1 ? "1.0x 正常" : `${sp}x` }, sp)) })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginTop: 8 }, children: "电脑端播放快捷键：空格 暂停/继续 · ←/→ 快退/快进 10 秒 · ↑/↓ 音量 · F 全屏 · Esc 退出全屏" })
+    ] })
+  ] });
+}
+function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings }) {
+  const [checking, setChecking] = reactExports.useState(false);
+  const [updateInfo, setUpdateInfo] = reactExports.useState(null);
+  const [importingSrc, setImportingSrc] = reactExports.useState(false);
+  const importRef = reactExports.useRef(null);
+  const checkUpdate = async () => {
+    setChecking(true);
+    try {
+      const r = await fetch(`${OFFICIAL_REPO_RAW}/version.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const remote = await r.json();
+      const curVer = info2?.version || "1.0.0";
+      const hasNew = compareSemver(remote.version, curVer) > 0;
+      setUpdateInfo({ hasNew, curVer, ...remote });
+      notify(hasNew ? `发现新版本 v${remote.version}` : `当前已是最新版本 v${curVer}`, hasNew ? "success" : "info");
+    } catch (err) {
+      notify(`检查更新失败：${err.message}`, "warn");
+    } finally {
+      setChecking(false);
+    }
+  };
+  const importOfficialSources = async () => {
+    const srcUrl = `${OFFICIAL_REPO_RAW}/sources.json`;
+    const existed = sources.find((s2) => s2.url === srcUrl);
+    if (existed) {
+      setImportingSrc(true);
+      try {
+        await syncSource(existed.id);
+        notify("已同步官方在线精选源", "success");
+      } finally {
+        setImportingSrc(false);
+      }
+      return;
+    }
+    setImportingSrc(true);
+    try {
+      const created = await window.api.sources.add({ name: "TVBox 在线精选源（自动更新）", url: srcUrl, kind: "url" });
+      await refreshAll();
+      await syncSource(created.id);
+      notify("已导入并同步在线精选源，以后点「同步」即可自动更新源", "success");
+    } catch (err) {
+      notify(`导入在线源失败：${err.message}`, "danger");
+    } finally {
+      setImportingSrc(false);
+    }
+  };
+  const exportBackup = async () => {
+    try {
+      const lib = await window.api.library.get();
+      const payload = {
+        app: "tvbox-desktop",
+        exportedAt: new Date().toISOString(),
+        version: info2?.version || "1.0.0",
+        settings,
+        sources: sources.map((s2) => ({ name: s2.name, url: s2.url, kind: s2.kind, enabled: s2.enabled })),
+        favorites: lib.favorites ?? [],
+        history: lib.history ?? []
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a2 = document.createElement("a");
+      a2.href = URL.createObjectURL(blob);
+      a2.download = `tvbox-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a2.click();
+      setTimeout(() => URL.revokeObjectURL(a2.href), 1500);
+      notify("备份文件已导出", "success");
+    } catch (err) {
+      notify(`导出备份失败：${err.message}`, "danger");
+    }
+  };
+  const importBackup = async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data?.settings && typeof data.settings === "object") {
+        await updateSettings({
+          concurrency: data.settings.concurrency,
+          timeout: data.settings.timeout,
+          accent: data.settings.accent,
+          density: data.settings.density,
+          filterCommentary: data.settings.filterCommentary,
+          autoNext: data.settings.autoNext,
+          skipIntroSec: data.settings.skipIntroSec,
+          skipOutroSec: data.settings.skipOutroSec,
+          defaultSpeed: data.settings.defaultSpeed
+        });
+      }
+      let added = 0;
+      if (Array.isArray(data?.sources)) {
+        const curUrls = new Set(sources.map((s2) => s2.url));
+        for (const s2 of data.sources) {
+          if (!s2?.url || curUrls.has(s2.url) || String(s2.url).startsWith("store://")) continue;
+          try {
+            await window.api.sources.add({ name: s2.name, url: s2.url, kind: s2.kind === "file" ? "file" : "url" });
+            added++;
+          } catch {
+          }
+        }
+      }
+      await refreshAll();
+      notify(`备份已恢复${added ? `（新增 ${added} 个配置源）` : ""}`, "success");
+    } catch (err) {
+      notify(`导入备份失败：${err.message}`, "danger");
+    } finally {
+      e.target.value = "";
+    }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "更新、在线源与备份" }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: checking, onClick: () => void checkUpdate(), children: checking ? "检查中…" : "检查更新" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void window.api.openExternal(OFFICIAL_RELEASE_URL), children: "打开下载页" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: importingSrc, onClick: () => void importOfficialSources(), children: importingSrc ? "导入同步中…" : "一键导入在线精选源" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void exportBackup(), children: "导出备份" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => importRef.current?.click(), children: "导入备份" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: importRef, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: (e) => void importBackup(e) })
+      ] }),
+      updateInfo ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `banner ${updateInfo.hasNew ? "banner-success" : "banner-info"}`, style: { marginTop: 10 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: updateInfo.hasNew ? `发现新版本 v${updateInfo.version}` : `当前已是最新版本 v${updateInfo.curVer}` }),
+          updateInfo.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updateInfo.notes }) : null
+        ] })
+      ] }) : null
     ] })
   ] });
 }

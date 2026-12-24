@@ -328,7 +328,14 @@ window.api = {
   toggleMobile: async () => ({ mobile: true }),
   settings: {
     get: wrap(() => getSettings()),
-    set: wrap((patch) => saveSettings(patch))
+    set: wrap(async (patch) => {
+      const next = await saveSettings(patch);
+      if (patch && 'testMode' in patch) {
+        clearCategoryCache();
+        clearHomeCache();
+      }
+      return next;
+    })
   },
   sources: {
     list: wrap(() => listSources()),

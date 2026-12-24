@@ -6,14 +6,8 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "artplayer": "^5.4.0",
     "cheerio": "^1.2.0",
-    "hls.js": "^1.7.3",
-    "iconv-lite": "^0.7.3",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "react-router-dom": "^7.18.4",
-    "zustand": "^5.0.15"
+    "iconv-lite": "^0.7.3"
   },
   "allowScripts": {
     "electron@44.4.5": true,

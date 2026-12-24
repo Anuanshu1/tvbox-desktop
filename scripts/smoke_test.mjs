@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const assert = (cond, msg) => {
+  if (!cond) {
+    console.error('SMOKE_FAIL:', msg);
+    process.exit(1);
+  }
+};
+
+// 1. Validate JSON configs
+for (const rel of ['sources.json', 'version.json', 'electron-builder.json', 'android_tools/package.json', 'asar_build/package.json']) {
+  const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  JSON.parse(txt);
+}
+const sources = JSON.parse(fs.readFileSync(path.join(ROOT, 'sources.json'), 'utf8'));
+assert(Array.isArray(sources.sites) && sources.sites.length >= 8, 'sources.json should have >= 8 sites');
+const asarPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'asar_build/package.json'), 'utf8'));
+assert(Object.keys(asarPkg.dependencies || {}).length <= 3, 'asar_build/package.json should stay slim (only runtime deps)');
+
+// 2. Verify main process hardening & fixes
+const main = fs.readFileSync(path.join(ROOT, 'asar_build/out/main/index.js'), 'utf8');
+assert(main.includes('requestSingleInstanceLock'), 'missing single-instance lock');
+assert(main.includes('uncaughtException'), 'missing uncaughtException handler');
+assert(main.includes('browseSiteCooldown'), 'missing browseSiteCooldown');
+assert(main.includes('homeFailCooldown'), 'missing homeFailCooldown');
+assert(main.includes('searchFailCooldown'), 'missing searchFailCooldown');
+assert(main.includes('HIDDEN_CAT_RE'), 'missing category filter');
+assert(main.includes('testMode: false'), 'testMode must default to false');
+
+// 3. Verify renderer features
+const ren = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/index-gjyGiPB_.js'), 'utf8');
+assert(ren.includes('PlaybackPrefSection'), 'missing PlaybackPrefSection');
+assert(ren.includes('UpdateAndBackupSection'), 'missing UpdateAndBackupSection');
+assert(ren.includes('auto-next-banner'), 'missing auto-next overlay');
+assert(ren.includes('srtToVtt'), 'missing srtToVtt');
+assert(ren.includes('requestPictureInPicture'), 'missing PiP support');
+assert(ren.includes('isHiddenCatName'), 'missing renderer category filter');
+assert(ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
+
+// 4. Verify Android hardening
+const java = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desktop/LocalServer.java'), 'utf8');
+assert(java.includes('streamStats.remove(sid)'), 'missing streamStats cleanup');
+assert(java.includes('guessVideoMimeType(nameParam'), 'missing nameParam MIME fix');
+assert(!java.includes('Access-Control-Allow-Origin: *'), 'wildcard CORS should be removed');
+const manifest = fs.readFileSync(path.join(ROOT, 'android_app/AndroidManifest.xml'), 'utf8');
+assert(manifest.includes('android:allowBackup="false"'), 'allowBackup should be false');
+
+// 5. Verify README stays clean
+const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+assert(!/理论片|伦理片/.test(readme), 'README must not mention hidden category');
+
+console.log('SMOKE_TEST_ALL_OK');

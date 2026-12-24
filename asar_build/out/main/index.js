@@ -586,6 +586,12 @@ const DEFAULT_SETTINGS = {
   sidebarCollapsed: false,
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
   filterCommentary: true,
+  testMode: false,
+  autoNext: true,
+  skipIntroSec: 0,
+  skipOutroSec: 0,
+  defaultSpeed: 1,
+  defaultVolume: 100,
   externalPlayer: { command: "", args: ["{url}"], prefer: ["PotPlayer", "mpv", "VLC"] },
   window: { width: 1440, height: 900 },
   // API Key 默认留空：没填之前「AI 总结本集」按钮会提示去设置页填
@@ -1179,6 +1185,8 @@ async function searchableSites() {
   const sites = await getSites();
   return sites.filter((s) => s.enabled && s.searchable && !s.unsupported);
 }
+const searchFailCooldown = /* @__PURE__ */ new Map();
+const SEARCH_FAIL_TTL = 45 * 1e3;
 async function searchAll(wd, options = {}, onResult, onStart) {
   const keyword = (wd ?? "").trim();
   const started = Date.now();
@@ -1188,6 +1196,7 @@ async function searchAll(wd, options = {}, onResult, onStart) {
   const targets = options.sites?.length ? all.filter((s) => options.sites?.includes(s.key)) : all;
   if (!targets.length) return { wd: keyword, ms: 0, total: 0, results: [] };
   const settings = await getSettings();
+  const testMode = Boolean(settings.testMode);
   const concurrency = Math.max(
     1,
     Math.min(32, options.concurrency ?? settings.concurrency ?? 8)
@@ -1201,7 +1210,19 @@ async function searchAll(wd, options = {}, onResult, onStart) {
       if (token !== currentToken) return;
       const index = cursor++;
       if (index >= targets.length) return;
-      const result = await searchSite(targets[index], keyword, limit);
+      const site = targets[index];
+      const coolUntil = searchFailCooldown.get(site.key) ?? 0;
+      let result;
+      if (!options.sites?.length && coolUntil > Date.now()) {
+        result = fail$1(site, "暂时跳过（上次超时/异常，稍后自动重试）", 0);
+      } else {
+        result = await searchSite(site, keyword, limit);
+        if (!result.ok) searchFailCooldown.set(site.key, Date.now() + SEARCH_FAIL_TTL);
+        else searchFailCooldown.delete(site.key);
+      }
+      if (!testMode && result.ok && Array.isArray(result.list)) {
+        result = { ...result, list: result.list.filter((v) => !isHiddenCat(v?.type_name)) };
+      }
       if (token !== currentToken) return;
       results.push(result);
       done++;
@@ -1588,12 +1609,18 @@ const SUBS = {
   ],
   纪录片: [{ name: "纪录片", re: /纪录|记录|纪实/ }]
 };
+const HIDDEN_CAT_RE = /(理论|伦理|情色|成人|福利)/;
+function isHiddenCat(name) {
+  return HIDDEN_CAT_RE.test(String(name ?? ""));
+}
 const CLASS_TTL = 10 * 60 * 1e3;
 const CLASS_FAIL_TTL = 60 * 1e3;
 const BROWSE_SITE_COOLDOWN_MS = 90 * 1e3;
+const HOME_FAIL_TTL = 60 * 1e3;
 const classCache = /* @__PURE__ */ new Map();
 const classFailCache = /* @__PURE__ */ new Map();
 const browseSiteCooldown = /* @__PURE__ */ new Map();
+const homeFailCooldown = /* @__PURE__ */ new Map();
 const browsePageCache = /* @__PURE__ */ new Map();
 const BROWSE_CACHE_TTL = 5 * 60 * 1e3;
 const inflight = /* @__PURE__ */ new Map();
@@ -1602,6 +1629,7 @@ function clearCategoryCache() {
   classCache.clear();
   classFailCache.clear();
   browseSiteCooldown.clear();
+  searchFailCooldown.clear();
   browsePageCache.clear();
   inflight.clear();
   categoryGeneration++;
@@ -1695,6 +1723,8 @@ async function loadClasses(site) {
   return task;
 }
 async function listCategories() {
+  const settings = await getSettings();
+  const testMode = Boolean(settings.testMode);
   const sites = (await getSites()).filter((s) => s.enabled && (s.type === 3 || s.type === 4));
   const trees = await Promise.all(
     sites.map(async (site) => ({ site, classes: await loadClasses(site) }))
@@ -1702,6 +1732,7 @@ async function listCategories() {
   const grouped = /* @__PURE__ */ new Map();
   for (const { site, classes } of trees) {
     for (const leaf of collectLeaves(classes)) {
+      if (!testMode && (isHiddenCat(leaf.bucket) || isHiddenCat(leaf.sub))) continue;
       const subs = grouped.get(leaf.bucket) ?? /* @__PURE__ */ new Map();
       grouped.set(leaf.bucket, subs);
       const sitesOfSub = subs.get(leaf.sub) ?? /* @__PURE__ */ new Map();
@@ -1784,7 +1815,12 @@ function interleave(lists) {
   return out;
 }
 async function browseCategory(bucket, sub = "", page = 1) {
-  const cacheKey = `${bucket}::${sub}::${page}`;
+  const settings = await getSettings();
+  const testMode = Boolean(settings.testMode);
+  if (!testMode && (isHiddenCat(bucket) || isHiddenCat(sub))) {
+    throw new Error("当前未开放该分类");
+  }
+  const cacheKey = `${testMode ? 1 : 0}::${bucket}::${sub}::${page}`;
   const cached = browsePageCache.get(cacheKey);
   if (cached && Date.now() - cached.at < BROWSE_CACHE_TTL) {
     return cached.data;
@@ -1826,7 +1862,6 @@ async function browseCategory(bucket, sub = "", page = 1) {
       }
     }
   }
-  const settings = await getSettings();
   const concurrency = Math.max(4, Math.min(20, settings.concurrency ?? 10));
   const pages = new Array(jobs.length);
   let cursor = 0;
@@ -1849,7 +1884,7 @@ async function browseCategory(bucket, sub = "", page = 1) {
   const siteDepth = [];
   for (const [siteKey, slot] of perSite) {
     const ok = slot.results.filter((r) => r.ok);
-    const list = interleave(ok.map((r) => r.list)).slice(0, limit);
+    const list = interleave(ok.map((r) => testMode ? r.list : r.list.filter((v) => !isHiddenCat(v?.type_name)))).slice(0, limit);
     if (!list.length) {
       results.push(
         slot.results.find((r) => !r.ok) ?? {
@@ -1968,17 +2003,25 @@ async function loadSection(plan) {
     siteName: plan.site.name
   };
   try {
+    const coolUntil = homeFailCooldown.get(plan.site.key) ?? 0;
+    if (coolUntil > Date.now()) {
+      return { ...base, items: [], error: "站点暂时跳过（上次超时/异常，稍后自动重试）" };
+    }
     const url = plan.typeId ? buildCmsBrowseUrl(plan.site, "detail", [plan.typeId], 1) : buildCmsUrl(plan.site, { ac: "detail", pg: 1 });
-    const text = await fetchText(url, { header: await resolveHeader(plan.site, url) });
+    const text = await fetchText(url, { header: await resolveHeader(plan.site, url), timeout: 5 });
     const payload = parseLooseJson(text);
     if (!isCmsOk(payload)) {
       const msg = String(payload?.msg ?? "") || "code 非成功";
+      homeFailCooldown.set(plan.site.key, Date.now() + HOME_FAIL_TTL);
       return { ...base, items: [], error: `接口返回异常：${msg}` };
     }
-    const items = asArray(payload?.list).slice(0, LIMIT).map((item) => cmsItemToVod(item, plan.site));
+    const testMode = Boolean((await getSettings()).testMode);
+    const items = asArray(payload?.list).slice(0, LIMIT).map((item) => cmsItemToVod(item, plan.site)).filter((v) => testMode || !isHiddenCat(v?.type_name));
     if (!items.length) return { ...base, items: [], error: "这一个内容位没有返回数据" };
+    homeFailCooldown.delete(plan.site.key);
     return { ...base, items };
   } catch (err) {
+    homeFailCooldown.set(plan.site.key, Date.now() + HOME_FAIL_TTL);
     return { ...base, items: [], error: err.message };
   }
 }
@@ -2008,6 +2051,7 @@ async function listHomeSections(force = false) {
   return [...filled, ...missing];
 }
 function clearHomeCache() {
+  homeFailCooldown.clear();
   cache$1 = null;
 }
 const ROOM_URL_RE = /^(huya|douyin):\/\/(\d+)$/i;
@@ -5151,6 +5195,10 @@ function registerIpc() {
     if (patch && "proxy" in patch) {
       await ensureReachableProxy(true);
     }
+    if (patch && "testMode" in patch) {
+      clearCategoryCache();
+      clearHomeCache();
+    }
     return next;
   });
   electron.ipcMain.handle(IPC.proxyStatus, () => getProxyStatus());
@@ -5282,20 +5330,37 @@ function registerIpc() {
     (_e, input, frames) => summarizeEpisodeVisual(input, frames)
   );
 }
-void electron.app.whenReady().then(async () => {
-  electron.app.setAppUserModelId("com.tvbox.desktop");
-  await ensureReachableProxy(true);
-  await ensureHlsAccelServer();
-  attachHeaderHook(electron.session.defaultSession);
-  registerIpc();
-  await hydrate();
-  await readLocalFoldersRaw();
-  await ensureBundledSources();
-  await createWindow();
-  electron.app.on("activate", () => {
-    if (electron.BrowserWindow.getAllWindows().length === 0) void createWindow();
-  });
+process.on("uncaughtException", (err) => {
+  console.error("[main] uncaughtException:", err);
 });
+process.on("unhandledRejection", (reason) => {
+  console.error("[main] unhandledRejection:", reason);
+});
+const gotLock = electron.app.requestSingleInstanceLock();
+if (!gotLock) {
+  electron.app.quit();
+} else {
+  electron.app.on("second-instance", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+  void electron.app.whenReady().then(async () => {
+    electron.app.setAppUserModelId("com.tvbox.desktop");
+    await ensureReachableProxy(true);
+    await ensureHlsAccelServer();
+    attachHeaderHook(electron.session.defaultSession);
+    registerIpc();
+    await hydrate();
+    await readLocalFoldersRaw();
+    await ensureBundledSources();
+    await createWindow();
+    electron.app.on("activate", () => {
+      if (electron.BrowserWindow.getAllWindows().length === 0) void createWindow();
+    });
+  });
+}
 electron.app.on("window-all-closed", () => {
   if (process.platform !== "darwin") electron.app.quit();
 });

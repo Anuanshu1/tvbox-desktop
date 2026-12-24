@@ -260,6 +260,13 @@ public class LocalServer {
             String queryStr = qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "";
             Map<String, String> query = parseQuery(queryStr);
 
+            String origin = reqHeaders.get("origin");
+            if (origin != null && !origin.isEmpty()
+                    && !origin.startsWith("http://127.0.0.1:")
+                    && !origin.startsWith("http://localhost:")) {
+                sendText(out, 403, "text/plain", "Forbidden Origin");
+                return;
+            }
             if ("OPTIONS".equals(method)) {
                 sendCorsNoContent(out);
                 return;
@@ -310,7 +317,7 @@ public class LocalServer {
                 return;
             }
             if ("/local/file".equals(path) && ("GET".equals(method) || "HEAD".equals(method))) {
-                handleLocalFile(query.get("uri"), reqHeaders.get("range"), "HEAD".equals(method), out);
+                handleLocalFile(query.get("uri"), query.get("name"), reqHeaders.get("range"), "HEAD".equals(method), out);
                 return;
             }
 
@@ -481,12 +488,20 @@ public class LocalServer {
         if (sid != null && !sid.isEmpty()) {
             StreamPlan p = streamPlans.remove(sid);
             if (p != null) p.stopped = true;
+            streamStats.remove(sid);
             for (Map.Entry<String, String> e : inflightSid.entrySet()) {
                 if (sid.equals(e.getValue())) {
                     CompletableFuture<SegData> f = inflightSegs.remove(e.getKey());
                     if (f != null) f.cancel(true);
                     inflightSid.remove(e.getKey());
                 }
+            }
+        }
+        if (streamStats.size() > 32) {
+            Iterator<String> it = streamStats.keySet().iterator();
+            while (it.hasNext() && streamStats.size() > 16) {
+                String k = it.next();
+                if (!streamPlans.containsKey(k)) it.remove();
             }
         }
         sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
@@ -770,7 +785,7 @@ public class LocalServer {
         sendText(out, 200, "application/json; charset=utf-8", next.toString());
     }
 
-    private void handleLocalFile(String uriStr, String rangeHeader, boolean isHead, OutputStream out) throws IOException {
+    private void handleLocalFile(String uriStr, String nameParam, String rangeHeader, boolean isHead, OutputStream out) throws IOException {
         if (uriStr == null || !uriStr.startsWith("content://")) {
             sendText(out, 403, "text/plain", "Forbidden");
             return;
@@ -805,7 +820,7 @@ public class LocalServer {
             }
             String mime = cr.getType(Uri.parse(uriStr));
             if (mime == null || mime.isEmpty() || "application/octet-stream".equals(mime)) {
-                mime = guessVideoMimeType(uriStr);
+                mime = guessVideoMimeType(nameParam != null && !nameParam.isEmpty() ? nameParam : uriStr);
             }
             long contentLen = (total > 0 && end >= start) ? (end - start + 1) : -1;
             StringBuilder hdr = new StringBuilder();
@@ -816,7 +831,7 @@ public class LocalServer {
             if (statusCode == 206 && total > 0) {
                 hdr.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(total).append("\r\n");
             }
-            hdr.append("Access-Control-Allow-Origin: *\r\n");
+            hdr.append("Access-Control-Allow-Origin: http://127.0.0.1:").append(port).append("\r\n");
             hdr.append("Cache-Control: no-store\r\n");
             hdr.append("Connection: close\r\n\r\n");
             out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
@@ -1278,7 +1293,7 @@ public class LocalServer {
 
     private void sendCorsNoContent(OutputStream out) throws IOException {
         String hdr = "HTTP/1.1 204 No Content\r\n" +
-                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Origin: http://127.0.0.1:" + port + "\r\n" +
                 "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
                 "Access-Control-Allow-Headers: *\r\n" +
                 "Access-Control-Expose-Headers: *\r\n" +
@@ -1311,7 +1326,7 @@ public class LocalServer {
         sb.append("HTTP/1.1 ").append(code).append(" ").append(reasonPhrase(code)).append("\r\n");
         sb.append("Content-Type: ").append(mime).append("\r\n");
         sb.append("Content-Length: ").append(data.length).append("\r\n");
-        sb.append("Access-Control-Allow-Origin: *\r\n");
+        sb.append("Access-Control-Allow-Origin: http://127.0.0.1:").append(port).append("\r\n");
         sb.append("Access-Control-Expose-Headers: *\r\n");
         sb.append("Cache-Control: no-store\r\n");
         if (extra != null) {

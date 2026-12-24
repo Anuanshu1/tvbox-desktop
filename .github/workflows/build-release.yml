@@ -55,6 +55,7 @@ jobs:
           node --check tv-nav.js
           node --check build_android_backend.mjs
           node --check scripts/probe_sources.mjs
+          node scripts/smoke_test.mjs
 
       - name: Install Android backend build deps & bundle
         run: |
