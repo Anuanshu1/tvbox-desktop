@@ -48,6 +48,9 @@ assert(ren.includes('live-epg-bar'), 'missing live EPG UI');
 assert(ren.includes('qr-push-box'), 'missing LAN QR push UI');
 assert(main.includes('checkForUpdate'), 'missing checkForUpdate');
 assert(main.includes('downloadAndInstallUpdate'), 'missing downloadAndInstallUpdate');
+assert(main.includes('probeStreamQuality'), 'missing probeStreamQuality');
+assert(main.includes('adFilterLevel: "balanced"'), 'missing adFilterLevel default');
+assert(main.includes('theme: "dark"'), 'missing theme default');
 assert(main.includes('idleTimeoutMs'), 'missing idleTimeoutMs in chromiumRequestOnce/updater');
 assert(main.includes('PORTABLE_EXECUTABLE_DIR') && main.includes('TVBox Desktop Data'), 'missing safe userData separation for NSIS upgrades');
 assert(!ren.includes('window.confirm('), 'native window.confirm causes Electron Windows focus-lock bug');
@@ -56,6 +59,13 @@ assert(ren.includes('update-banner'), 'missing auto update banner');
 assert(ren.includes('isComposing'), 'missing IME composition guard in TopBar');
 assert(ren.includes('AppErrorBoundary'), 'missing AppErrorBoundary');
 assert(ren.includes('__tvboxImgHostStats'), 'missing Poster CDN runtime host cooldown');
+assert(ren.includes('player-diag-drawer'), 'missing collapsible player diag drawer');
+assert(ren.includes('detail-hero-ambient'), 'missing ambient detail hero');
+assert(ren.includes('tvbox:ad-filtered'), 'missing runtime ad filter event');
+assert(ren.includes('HIGH_QUALITY_SITES'), 'missing quality-aware source scoring');
+const css = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/index-Bif4ebnn.css'), 'utf8');
+assert(css.includes(":root[data-theme='dark']"), 'missing dark theme tokens');
+assert(css.includes('.player-layout.is-wide'), 'missing theater widescreen layout');
 assert(ren.includes('entering') || ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
 
 // 4. Verify Android hardening

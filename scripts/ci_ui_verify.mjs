@@ -213,6 +213,7 @@ async function run() {
         const info = await ev(`({
           iw: window.innerWidth,
           sw: document.documentElement.scrollWidth,
+          theme: document.documentElement.dataset.theme || '',
           hasText: (document.body.innerText || '').trim().length > 0,
           hasHiddenCat: /理论片|伦理片/.test(document.body.innerText || ''),
           hasTestBtn: location.hash === '#/settings' ? (document.body.innerText || '').includes('测试模式') : true,

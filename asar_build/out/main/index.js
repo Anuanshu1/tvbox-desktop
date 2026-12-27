@@ -96,7 +96,8 @@ const IPC = {
   remoteCommand: "remote:command",
   updateCheck: "update:check",
   updateInstall: "update:install",
-  updateProgress: "update:progress"
+  updateProgress: "update:progress",
+  streamProbe: "stream:probe"
 };
 const PLACEHOLDERS = [
   ["ac", /\{ac\}/g],
@@ -612,6 +613,10 @@ const DEFAULT_SETTINGS = {
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
   filterCommentary: true,
   filterAds: true,
+  adFilterLevel: "balanced",
+  autoBestQuality: true,
+  defaultEnhance: "clear",
+  theme: "dark",
   autoCheckUpdate: true,
   epgUrl: "https://epg.112114.xyz/pp.xml",
   testMode: false,
@@ -5111,30 +5116,32 @@ async function testParse(parseUrl, target) {
 }
 const BUNDLED_FLAG = "bundled-sources";
 const BUNDLED_VER_FLAG = "bundled-sources-ver";
-const BUNDLED_VER = 3;
+const BUNDLED_VER = 4;
 const PUBLIC_CMS = {
   id: "public-cms",
-  name: "公开可用源（苹果CMS 采集站）",
-  desc: "精选 13 个主流标准苹果CMS v10 采集接口（8 个高速直连已实测 + 5 个备用大站）+ 1 个公开 IPv4 直播源。",
-  siteCount: 13,
+  name: "公开可用源（苹果CMS 高画质精选）",
+  desc: "精选 15 个实测高画质标准苹果CMS v10 接口（1080P/高码率优先排序）+ 1 个公开 IPv4 直播源。",
+  siteCount: 15,
   liveCount: 1,
   config: {
     format: "tvbox-desktop/1",
-    name: "公开可用源（苹果CMS 采集站）",
-    note: "标准苹果CMS v10 的 /api.php/provide/vod 公开采集接口集合，高速直连实测源排在前列。",
+    name: "公开可用源（苹果CMS 高画质精选）",
+    note: "标准苹果CMS v10 公开采集接口集合，按实测 1080P/高码率与连通性排序。",
     sites: [
-      { key: "hhzy", name: "豪华资源", type: "cms", api: "https://hhzyapi.com/api.php/provide/vod", searchable: 1 },
-      { key: "guangsu", name: "光速资源", type: "cms", api: "https://api.guangsuapi.com/api.php/provide/vod", searchable: 1 },
       { key: "zdzy", name: "最大资源", type: "cms", api: "https://api.zuidapi.com/api.php/provide/vod", searchable: 1 },
-      { key: "jczy", name: "金鹰资源", type: "cms", api: "https://jyzyapi.com/provide/vod/from/jinyingm3u8", searchable: 1 },
-      { key: "wjzy", name: "无尽资源", type: "cms", api: "https://api.wujinapi.me/api.php/provide/vod", searchable: 1 },
-      { key: "hnzy", name: "红牛资源", type: "cms", api: "https://www.hongniuzy2.com/api.php/provide/vod", searchable: 1 },
       { key: "ukzy", name: "U酷资源", type: "cms", api: "https://api.ukuapi88.com/api.php/provide/vod", searchable: 1 },
-      { key: "hyzy", name: "虎牙资源", type: "cms", api: "https://www.huyaapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "wjzy", name: "无尽资源", type: "cms", api: "https://api.wujinapi.me/api.php/provide/vod", searchable: 1 },
       { key: "ffzy", name: "非凡资源", type: "cms", api: "https://api.ffzyapi.com/api.php/provide/vod", searchable: 1 },
-      { key: "lzi", name: "量子资源", type: "cms", api: "https://cj.lziapi.com/api.php/provide/vod", searchable: 1 },
-      { key: "dyttzy", name: "电影天堂资源", type: "cms", api: "https://caiji.dyttzyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "hhzy", name: "豪华资源", type: "cms", api: "https://hhzyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "jczy", name: "金鹰资源", type: "cms", api: "https://jyzyapi.com/provide/vod/from/jinyingm3u8", searchable: 1 },
+      { key: "guangsu", name: "光速资源", type: "cms", api: "https://api.guangsuapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "modu", name: "魔都资源", type: "cms", api: "https://www.mdzyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "suoni", name: "索尼资源", type: "cms", api: "https://suoniapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "hnzy", name: "红牛资源", type: "cms", api: "https://www.hongniuzy2.com/api.php/provide/vod", searchable: 1 },
       { key: "bfzy", name: "暴风资源", type: "cms", api: "https://bfzyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "dyttzy", name: "电影天堂资源", type: "cms", api: "https://caiji.dyttzyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "jszy", name: "极速资源", type: "cms", api: "https://jszyapi.com/api.php/provide/vod", searchable: 1 },
+      { key: "tyys", name: "天涯资源", type: "cms", api: "https://tyyszy.com/api.php/provide/vod", searchable: 1 },
       { key: "subo", name: "素博资源", type: "cms", api: "https://subocaiji.com/api.php/provide/vod", searchable: 1 }
     ],
     // 只留 IPv4 那一条。实测 Gather.m3u 的 123 条线路里 108 条（88%）拉不起来，
@@ -5150,11 +5157,11 @@ const PUBLIC_CMS = {
     tvboxDesktop: {
       home: {
         sections: [
-          { title: "电影 · 最近更新", site: "hhzy" },
-          { title: "电影 · 动作片", site: "zdzy", typeId: 6 },
-          { title: "电视剧 · 国产剧", site: "guangsu", typeId: 13 },
-          { title: "动漫 · 日本", site: "wjzy", typeId: 42 },
-          { title: "综艺 · 最近更新", site: "hnzy" }
+          { title: "电影 · 最近更新", site: "zdzy" },
+          { title: "电影 · 动作片", site: "wjzy", typeId: 6 },
+          { title: "电视剧 · 国产剧", site: "ukzy", typeId: 13 },
+          { title: "动漫 · 最近更新", site: "wjzy", typeId: 4 },
+          { title: "综艺 · 最近更新", site: "hhzy" }
         ]
       }
     }
@@ -5226,6 +5233,84 @@ async function ensureBundledSources() {
     return false;
   }
 }
+const streamProbeCache = /* @__PURE__ */ new Map();
+async function probeStreamQuality(rawUrl, referer = "") {
+  const url = String(rawUrl || "").trim();
+  if (!/^https?:\/\//i.test(url)) return { ok: false };
+  const hit = streamProbeCache.get(url);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1e3) return hit.data;
+  const headers = { "User-Agent": DEFAULT_UA };
+  if (referer) headers.Referer = referer;
+  try {
+    const t0 = Date.now();
+    const text = await fetchText(url, { timeout: 4, header: headers });
+    const ms = Date.now() - t0;
+    let width = 0, height = 0, bwKbps = 0, mediaUrl = url, mediaText = text;
+    if (/#EXT-X-STREAM-INF/i.test(text)) {
+      const ls = text.split(/\r?\n/);
+      let bestUri = "";
+      for (let i = 0; i < ls.length; i++) {
+        if (ls[i].startsWith("#EXT-X-STREAM-INF")) {
+          const rm = /RESOLUTION=(\d+)x(\d+)/i.exec(ls[i]);
+          const bm = /BANDWIDTH=(\d+)/i.exec(ls[i]);
+          const curBw = bm ? Math.round(Number(bm[1]) / 1e3) : 0;
+          const curH = rm ? Number(rm[2]) : 0;
+          const curW = rm ? Number(rm[1]) : 0;
+          if (curH > height || curH === height && curBw >= bwKbps) {
+            width = curW;
+            height = curH;
+            bwKbps = curBw;
+            const nx = (ls[i + 1] || "").trim();
+            if (nx && !nx.startsWith("#")) bestUri = nx;
+          }
+        }
+      }
+      if (bestUri) {
+        try {
+          mediaUrl = new URL(bestUri, url).toString();
+          mediaText = await fetchText(mediaUrl, { timeout: 3.5, header: headers });
+        } catch {
+        }
+      }
+    }
+    const ls = String(mediaText || "").split(/\r?\n/);
+    const discCount = ls.filter((l) => l.trim() === "#EXT-X-DISCONTINUITY").length;
+    const segs = ls.filter((l) => l.trim() && !l.trim().startsWith("#"));
+    const durs = ls.filter((l) => l.startsWith("#EXTINF:")).map((l) => Number.parseFloat(l.slice(8)) || 0);
+    let estKbps = bwKbps;
+    if (!estKbps && segs.length >= 4) {
+      const mid = Math.floor(segs.length / 2);
+      try {
+        const segUrl = new URL(segs[mid], mediaUrl).toString();
+        const hr = await request(segUrl, { method: "HEAD", timeout: 3, header: headers });
+        const cl = Number(hr?.headers?.["content-length"] || 0);
+        const d = durs[mid] || 5;
+        if (cl > 0 && d > 0) estKbps = Math.round(cl * 8 / d / 1e3);
+      } catch {
+      }
+    }
+    const effH = Math.max(height, width >= 3800 ? 2160 : width >= 2500 ? 1440 : width >= 1900 ? 1080 : width >= 1260 ? 720 : 0);
+    const label = effH >= 2160 ? "4K" : effH >= 1440 ? "2K" : effH >= 1000 ? "1080P" : effH >= 700 ? "720P" : estKbps >= 2200 ? "1080P~" : estKbps >= 1100 ? "720P~" : estKbps > 0 ? "标清" : "";
+    const out = {
+      ok: true,
+      ms,
+      width,
+      height,
+      kbps: estKbps,
+      label,
+      discCount,
+      adSuspect: discCount >= 2
+    };
+    streamProbeCache.set(url, { at: Date.now(), data: out });
+    if (streamProbeCache.size > 120) {
+      const firstKey = streamProbeCache.keys().next().value;
+      if (firstKey) streamProbeCache.delete(firstKey);
+    }
+    return out;
+  } catch {
+    return { ok: false };
+  }
+}
 function resolveDataDir() {
   if (!electron.app.isPackaged) {
     return node_path.join(electron.app.getAppPath(), "data");
@@ -5270,18 +5355,19 @@ redirectUserData();
 let mainWindow = null;
 let lastDesktopBounds = { width: 1440, height: 900 };
 async function createWindow() {
-  const saved = (await getSettings()).window;
+  const curSet = await getSettings();
+  const saved = curSet.window;
   const initW = saved.width || DEFAULT_SETTINGS.window.width;
   const initH = saved.height || DEFAULT_SETTINGS.window.height;
   if (initW > 768) lastDesktopBounds = { width: initW, height: initH };
+  const isLightTheme = curSet.theme === "light";
   mainWindow = new electron.BrowserWindow({
     width: initW,
     height: initH,
     minWidth: 360,
     minHeight: 560,
     show: false,
-    // 纯白风格：先把底色刷白，避免启动瞬间的黑屏闪烁
-    backgroundColor: "#ffffff",
+    backgroundColor: isLightTheme ? "#ffffff" : "#0f1117",
     autoHideMenuBar: true,
     webPreferences: {
       preload: node_path.join(__dirname, "../preload/index.js"),
@@ -5530,6 +5616,7 @@ function registerIpc() {
   });
   electron.ipcMain.handle(IPC.updateCheck, () => checkForUpdate(electron.app.getVersion(), String(buildInfo.buildId || "").slice(0, 7)));
   electron.ipcMain.handle(IPC.updateInstall, (_e, url) => downloadAndInstallUpdate(url));
+  electron.ipcMain.handle(IPC.streamProbe, (_e, url, referer) => probeStreamQuality(url, referer));
   electron.ipcMain.handle(IPC.openExternal, async (_e, url) => {
     if (!/^https?:\/\//i.test(url)) throw new Error("仅支持打开 http/https 链接");
     await electron.shell.openExternal(url);

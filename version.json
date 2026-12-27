@@ -1,9 +1,9 @@
 {
-  "version": "1.1.2",
+  "version": "1.2.0",
   "buildId": "",
   "buildTime": "",
-  "notes": "修复视频播放页及切换片源时因 Hooks 顺序导致的白屏崩溃（React #310），新增全局 ErrorBoundary 兜底，优化封面图床 CDN 优先级与失效域名自动冷却跳过",
-  "apkAssetName": "TVBox-v1.1.2.apk",
+  "notes": "v1.2.0 全面升级：6 维 M3U8 广告监测拦截引擎与一键跳过（] 快捷键）、15 个高画质 1080P/高码率优选源与流画质实时探测、暗夜影院/日间双主题及沉浸详情页/剧场宽屏播放页重构",
+  "apkAssetName": "TVBox-v1.2.0.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

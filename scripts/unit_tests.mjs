@@ -37,8 +37,63 @@ const vodM3u8 = [
 ].join('\n');
 const filtered = stripM3u8Ads(vodM3u8);
 assert.equal(filtered.removed, 1);
+assert.equal(filtered.removedSec, 12);
+assert.equal(filtered.blocksRemoved, 1);
 assert.equal(filtered.text.includes('ads.evil.com'), false);
 assert.equal(filtered.text.includes('004.ts'), true);
+
+// 3b. m3u8-filter: removes pre-roll B0 + repeated mid-roll blocks (real ikun/modu pattern)
+const repeatedAdM3u8 = [
+  '#EXTM3U',
+  '#EXT-X-TARGETDURATION:6',
+  '#EXTINF:8.8,',
+  '/20261119/VD50zTBF/10069kb/hls/9xUWg2jV.ts',
+  '#EXTINF:8.8,',
+  '/20261119/VD50zTBF/10069kb/hls/hBBHVOQm.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXTINF:120,',
+  'https://kkzycdn.com/20261130/efV4Q1a8/583kb/hls/main1.ts',
+  '#EXTINF:120,',
+  'https://kkzycdn.com/20261130/efV4Q1a8/583kb/hls/main2.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXTINF:8.8,',
+  '/20261119/VD50zTBF/10069kb/hls/9xUWg2jV.ts',
+  '#EXTINF:8.8,',
+  '/20261119/VD50zTBF/10069kb/hls/hBBHVOQm.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXTINF:120,',
+  'https://kkzycdn.com/20261130/efV4Q1a8/583kb/hls/main3.ts',
+  '#EXT-X-ENDLIST'
+].join('\n');
+const repRes = stripM3u8Ads(repeatedAdM3u8, { mode: 'balanced' });
+assert.equal(repRes.blocksRemoved, 2);
+assert.equal(repRes.removed, 4);
+assert.equal(repRes.text.includes('VD50zTBF'), false);
+assert.equal(repRes.text.includes('main1.ts'), true);
+assert.equal(repRes.text.includes('main3.ts'), true);
+
+// 3c. m3u8-filter: removes unencrypted ad block inside AES-128 encrypted VOD (same host/dir)
+const keyMismatchM3u8 = [
+  '#EXTM3U',
+  '#EXT-X-KEY:METHOD=AES-128,URI="enc.key"',
+  '#EXTINF:90,',
+  'https://cdn.site.com/hls/1/plist0.ts',
+  '#EXTINF:90,',
+  'https://cdn.site.com/hls/1/plist1.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXT-X-KEY:METHOD=NONE',
+  '#EXTINF:15,',
+  'https://cdn.site.com/hls/1/plist999.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXT-X-KEY:METHOD=AES-128,URI="enc.key"',
+  '#EXTINF:90,',
+  'https://cdn.site.com/hls/1/plist2.ts',
+  '#EXT-X-ENDLIST'
+].join('\n');
+const keyRes = stripM3u8Ads(keyMismatchM3u8, { mode: 'balanced' });
+assert.equal(keyRes.blocksRemoved, 1);
+assert.equal(keyRes.text.includes('plist999.ts'), false);
+assert.equal(keyRes.text.includes('plist2.ts'), true);
 
 // 4. epg-parser
 const xml = `

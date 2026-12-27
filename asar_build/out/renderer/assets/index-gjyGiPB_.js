@@ -16863,11 +16863,26 @@ const COMMENTARY_RE = /(解说|速看|盘点|混剪|拆解|影评|剧情介绍|�
 function isCommentary(name, typeName) {
   return COMMENTARY_RE.test(name ?? "") || COMMENTARY_RE.test(typeName ?? "");
 }
+const HIGH_QUALITY_SITES = /* @__PURE__ */ new Set(["zdzy", "modu", "suoni", "ukzy", "ffzy", "wjzy"]);
+function qualityTagOf(remarks) {
+  const r = String(remarks || "");
+  if (/(4k|2160p|uhd)/i.test(r)) return "4K";
+  if (/(蓝光|bluray|1080p|原画|remux)/i.test(r)) return "1080P";
+  if (/(超清|hd|高清)/i.test(r)) return "HD";
+  return "";
+}
 function scoreCandidate(vod) {
   let score = 0;
   if (vod.vod_pic) score += 4;
   if (vod.vod_remarks) score += 2;
   if (vod.vod_score && Number(vod.vod_score) > 0) score += 1;
+  const qTag = qualityTagOf(vod.vod_remarks);
+  if (qTag === "4K") score += 7;
+  else if (qTag === "1080P") score += 5;
+  else if (qTag === "HD") score += 2;
+  if (HIGH_QUALITY_SITES.has(vod.siteKey)) score += 3;
+  const adHits = typeof window !== "undefined" ? Number(window.__tvboxSiteAdHits?.[vod.siteKey] || 0) : 0;
+  if (adHits > 0) score -= Math.min(4, adHits * 2);
   return score;
 }
 const libraryKey = (siteKey, vodId) => `${siteKey}::${vodId}`;
@@ -17524,13 +17539,22 @@ function hexToRgba(hex, alpha) {
   const num = parseInt(m[1], 16);
   return `rgba(${num >> 16 & 255}, ${num >> 8 & 255}, ${num & 255}, ${alpha})`;
 }
+function resolveThemeMode(pref) {
+  if (pref === "light" || pref === "dark") return pref;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "dark";
+}
 function applyTheme(settings) {
   const root = document.documentElement;
+  const resolved = resolveThemeMode(settings?.theme || "dark");
+  root.dataset.theme = resolved;
   if (settings.accent) {
     root.style.setProperty("--accent", settings.accent);
-    root.style.setProperty("--accent-hover", shade(settings.accent, -12));
-    const soft = hexToRgba(settings.accent, 0.1);
-    const border = hexToRgba(settings.accent, 0.34);
+    root.style.setProperty("--accent-hover", shade(settings.accent, resolved === "dark" ? 10 : -12));
+    const soft = hexToRgba(settings.accent, resolved === "dark" ? 0.16 : 0.1);
+    const border = hexToRgba(settings.accent, resolved === "dark" ? 0.42 : 0.34);
     if (soft) root.style.setProperty("--accent-soft", soft);
     if (border) root.style.setProperty("--accent-border", border);
   }
@@ -17673,7 +17697,17 @@ const PATHS = {
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20 15v5h-5" })
   ] }),
   folder: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" }),
-  activity: /* @__PURE__ */ jsxRuntimeExports.jsx("polyline", { points: "22 12 18 12 15 21 9 3 6 12 2 12" })
+  activity: /* @__PURE__ */ jsxRuntimeExports.jsx("polyline", { points: "22 12 18 12 15 21 9 3 6 12 2 12" }),
+  sun: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "12", cy: "12", r: "4" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" })
+  ] }),
+  moon: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20.354 15.354A9 9 0 0 1 8.646 3.646 9.003 9.003 0 0 0 12 21a9.003 9.003 0 0 0 8.354-5.646z" }),
+  shield: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M12 3 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-3z" }),
+  skip: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("polygon", { points: "5 4 15 12 5 20 5 4" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: "19", y1: "5", x2: "19", y2: "19" })
+  ] })
 };
 function Icon({ name, size = 18, className, strokeWidth = 1.6 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -17783,12 +17817,15 @@ function TopBar() {
   const navigate = useNavigate();
   const location2 = useLocation();
   const info2 = useApp((s2) => s2.info);
+  const settings = useApp((s2) => s2.settings);
+  const updateSettings = useApp((s2) => s2.updateSettings);
   const syncAll = useApp((s2) => s2.syncAll);
   const syncing = useApp((s2) => s2.syncing);
   const [keyword, setKeyword] = reactExports.useState("");
   const [isMobileWin, setIsMobileWin] = reactExports.useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
   const lastWdRef = reactExports.useRef("");
   const busy = Object.keys(syncing).length > 0;
+  const resolvedTheme = resolveThemeMode(settings?.theme || "dark");
   reactExports.useEffect(() => {
     const onResize = () => setIsMobileWin(window.innerWidth <= 768);
     window.addEventListener("resize", onResize);
@@ -17844,6 +17881,19 @@ function TopBar() {
       )
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "topbar-spacer" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        className: "btn btn-ghost btn-sm",
+        onClick: () => void updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
+        title: resolvedTheme === "dark" ? "切换为清新日间模式" : "切换为暗夜影院模式",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 14 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: resolvedTheme === "dark" ? " 日间" : " 暗夜" })
+        ]
+      }
+    ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
       {
@@ -18038,13 +18088,18 @@ function VodCard({
 }) {
   const target = { pathname: `/detail/${encodeURIComponent(vod.siteKey)}/${encodeURIComponent(vod.vod_id)}` };
   const altCount = vod.allSiteKeys?.length ?? 1;
+  const qTag = qualityTagOf(vod.vod_remarks);
   const score = vod.vod_score && Number(vod.vod_score) > 0 ? Number(vod.vod_score).toFixed(1) : "";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "vod-card", to: target, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: vod.vod_pic, srcs: vod.altPics, name: vod.vod_name, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-overlay-top", children: altCount > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-top-badge accent", title: `可切换片源：${(vod.alternatives ?? []).map((a2) => a2.siteName).join("、")}`, children: [
-        altCount,
-        " 源"
-      ] }) : null }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay-top", children: [
+        qTag ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-top-badge quality", children: qTag }) : null,
+        altCount > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-top-badge accent", title: `可切换片源：${(vod.alternatives ?? []).map((a2) => a2.siteName).join("、")}`, children: [
+          altCount,
+          " 源"
+        ] }) : null
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-hover-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 18 }) }),
       vod.vod_remarks || score ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay-bot", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-remarks-pill", children: vod.vod_remarks || "" }),
         score ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-score-pill", children: [
@@ -18053,9 +18108,9 @@ function VodCard({
         ] }) : null
       ] }) : null
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-title", title: vod.vod_name, children: vod.vod_name }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-footer", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-outline", title: (vod.alternatives ?? []).map((a2) => a2.siteName).join("、") || vod.siteName, children: vod.siteName })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-title", title: vod.vod_name, children: vod.vod_name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site", title: (vod.alternatives ?? []).map((a2) => a2.siteName).join("、") || vod.siteName, children: vod.siteName })
     ] })
   ] });
 }
@@ -18249,7 +18304,7 @@ function Home({ initialTab = "recommend" }) {
           }
         ) : null
       ] }),
-      categories.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-quick-cats", children: categories.slice(0, 6).map((c) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      categories.length && activeTab !== "browse" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-quick-cats", children: categories.slice(0, 6).map((c) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         "button",
         {
           type: "button",
@@ -18852,8 +18907,22 @@ function isHls(url) {
 }
 function pickPlayableLine(lines) {
   if (!lines.length) return 0;
-  const index = lines.findIndex((l) => l.episodes.length > 0 && isDirectMedia(l.episodes[0].url));
-  return index >= 0 ? index : 0;
+  let bestIdx = -1;
+  let bestScore = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l?.episodes?.length) continue;
+    const direct = isDirectMedia(l.episodes[0].url);
+    const name = String(l.name || "");
+    let s2 = direct ? 10 : 0;
+    if (/(4k|2160|蓝光|1080|原画)/i.test(name)) s2 += 5;
+    else if (/(超清|hd|高清|m3u8)/i.test(name)) s2 += 2;
+    if (s2 > bestScore) {
+      bestScore = s2;
+      bestIdx = i;
+    }
+  }
+  return bestIdx >= 0 ? bestIdx : 0;
 }
 function Detail() {
   const { siteKey = "", vodId = "" } = useParams();
@@ -18883,6 +18952,8 @@ function Detail() {
   const [lineIndex, setLineIndex] = reactExports.useState(0);
   const [descOpen, setDescOpen] = reactExports.useState(false);
   const [reversed, setReversed] = reactExports.useState(false);
+  const [epRange, setEpRange] = reactExports.useState(0);
+  const [streamQual, setStreamQual] = reactExports.useState(null);
   const preview = reactExports.useMemo(() => {
     for (const r of crossResults) {
       if (r.siteKey !== siteKey) continue;
@@ -18956,6 +19027,34 @@ function Detail() {
     () => line ? reversed ? [...line.episodes].reverse() : line.episodes : [],
     [line, reversed]
   );
+  const EP_CHUNK = 50;
+  reactExports.useEffect(() => {
+    setEpRange(0);
+  }, [siteKey, vodId, lineIndex, reversed]);
+  reactExports.useEffect(() => {
+    setStreamQual(null);
+    const firstUrl = line?.episodes?.[0]?.url || "";
+    if (!firstUrl || !/\.m3u8/i.test(firstUrl) || !window.api?.player?.probeStream) return;
+    let alive = true;
+    const ref = (() => {
+      try {
+        return site?.api ? `${new URL(site.api).origin}/` : "";
+      } catch {
+        return "";
+      }
+    })();
+    void window.api.player.probeStream(firstUrl, ref).then((res) => {
+      if (alive && res?.ok) setStreamQual(res);
+    }).catch(() => void 0);
+    return () => {
+      alive = false;
+    };
+  }, [line?.episodes?.[0]?.url, site?.api]);
+  const pagedEpisodes = reactExports.useMemo(() => {
+    if (episodes.length <= EP_CHUNK) return episodes;
+    const start = epRange * EP_CHUNK;
+    return episodes.slice(start, start + EP_CHUNK);
+  }, [episodes, epRange]);
   const sources = reactExports.useMemo(() => {
     if (!detail) return [];
     const siteNames = new Map(sites.map((s2) => [s2.key, s2.name]));
@@ -19039,12 +19138,19 @@ function Detail() {
         site?.sourceName ? ` · ${site.sourceName}` : ""
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-hero", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-hero detail-hero-ambient", children: [
+      detail.vod_pic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "detail-hero-bg", style: { backgroundImage: `url("${detail.vod_pic}")` } }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "detail-hero-scrim" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: detail.vod_pic, name: detail.vod_name, className: "poster-detail" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-info", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "detail-title", children: detail.vod_name }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-meta", children: [
           detail.vod_score && Number(detail.vod_score) > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "detail-score", children: Number(detail.vod_score).toFixed(1) }) : null,
+          streamQual?.label ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tag tag-accent mono", children: [
+            streamQual.label,
+            streamQual.kbps > 0 ? ` · ${(streamQual.kbps / 1e3).toFixed(1)}M` : ""
+          ] }) : null,
+          streamQual?.adSuspect ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-warn", title: "检测到该源存在分段插播，播放时将自动过滤", children: "含插播 · 将自动拦截" }) : null,
           meta.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-outline", children: m }, m))
         ] }),
         detail.vod_director || detail.vod_actor ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-crew", children: [
@@ -19196,7 +19302,12 @@ function Detail() {
         },
         `${l.name}-${i}`
       )) }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "episode-grid", children: episodes.map((ep) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      episodes.length > EP_CHUNK ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chips ep-range-chips", style: { marginTop: 8 }, children: Array.from({ length: Math.ceil(episodes.length / EP_CHUNK) }, (_, idx) => {
+        const s2 = idx * EP_CHUNK + 1;
+        const e2 = Math.min(episodes.length, (idx + 1) * EP_CHUNK);
+        return /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${epRange === idx ? "active" : ""}`, onClick: () => setEpRange(idx), children: `${s2}-${e2}` }, idx);
+      }) }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "episode-grid", children: pagedEpisodes.map((ep) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         Link,
         {
           className: `episode${ep.index === resumeEpIndex ? " is-watched" : ""}`,
@@ -61387,10 +61498,11 @@ const TVBOX_SPEED_KEY = "tvbox.player.speed";
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const ENHANCE_PRESETS = [
   { id: "standard", label: "标准原画", filter: "none" },
-  { id: "clear", label: "清晰增强", filter: "contrast(1.08) saturate(1.12) brightness(1.02)" },
-  { id: "sharpen", label: "超清锐化", filter: "url(#tvbox-sharpen-filter) contrast(1.05) saturate(1.08)" },
+  { id: "clear", label: "清晰增强", filter: "contrast(1.07) saturate(1.1) brightness(1.02)" },
+  { id: "sharpen", label: "超清锐化", filter: "url(#tvbox-sharpen-filter) contrast(1.06) saturate(1.08)" },
+  { id: "ultra", label: "暗部通透", filter: "url(#tvbox-sharpen-filter) contrast(1.12) saturate(1.12) brightness(1.04)" },
   { id: "cinema", label: "影院质感", filter: "contrast(1.14) saturate(1.06) brightness(0.97)" },
-  { id: "vivid", label: "鲜艳明亮", filter: "contrast(1.1) saturate(1.24) brightness(1.05)" }
+  { id: "vivid", label: "鲜艳明亮", filter: "contrast(1.1) saturate(1.22) brightness(1.05)" }
 ];
 const GAIN_LEVELS = [
   { value: 1, label: "100% 标准" },
@@ -61432,7 +61544,7 @@ function ensureSharpenSvgFilter() {
   svg.setAttribute("height", "0");
   svg.style.position = "absolute";
   svg.style.pointerEvents = "none";
-  svg.innerHTML = `<defs><filter id="tvbox-sharpen-filter"><feConvolveMatrix order="3" kernelMatrix="0 -0.15 0 -0.15 1.6 -0.15 0 -0.15 0" preserveAlpha="true"/></filter></defs>`;
+  svg.innerHTML = `<defs><filter id="tvbox-sharpen-filter"><feConvolveMatrix order="3" kernelMatrix="0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0" preserveAlpha="true"/></filter></defs>`;
   document.body?.appendChild(svg);
 }
 function formatResShort(height, width = 0) {
@@ -61514,10 +61626,11 @@ function makeM3u8Loader(referer, isLive = false) {
           return super.load(patchedContext, config2, wrappedCallbacks);
         }
       }
-function stripM3u8AdsLocal(m3u8Text) {
+function stripM3u8AdsLocal(m3u8Text, mode = "balanced") {
   const src = String(m3u8Text ?? "");
-  if (!src || !src.includes("#EXT-X-DISCONTINUITY") || !/#EXT-X-ENDLIST/i.test(src)) return src;
-  const adRe = /(\/adjump\/|\/ad[0-9_-]*\/|[_/-]adv?[_/-]|guanggao|m3u8ad|promo[_-]?ts)/i;
+  if (!src || !/#EXT-X-ENDLIST/i.test(src)) return { text: src, removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
+  const adRe = /(\/adjump\/|\/ad[0-9_-]*\/|[_/-]adv?[_/-]|guanggao|m3u8ad|promo[_-]?ts|\/gg\/|\/ads?\/|macau|aomen|bocai|caipiao|qipai)/i;
+  if (!src.includes("#EXT-X-DISCONTINUITY") && !adRe.test(src)) return { text: src, removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
   const bucketOf = (uri) => {
     try {
       const u = new URL(uri, "http://local.invalid/");
@@ -61526,24 +61639,41 @@ function stripM3u8AdsLocal(m3u8Text) {
       return String(uri || "").replace(/\/[^/]*$/, "/");
     }
   };
+  const segShape = (uri) => {
+    const raw = String(uri || "").split("?")[0];
+    const base = raw.slice(raw.lastIndexOf("/") + 1);
+    return `${base.replace(/[0-9]+/g, "#").replace(/[a-zA-Z]{4,}/g, "W")}:${base.length >= 12 ? "L" : "S"}`;
+  };
+  const blockFp = (b) => b.segments.length ? `${b.segments.length}|${Math.round(b.duration)}|${b.segments[0]}|${b.segments[b.segments.length - 1]}` : "";
   const lines = src.split(/\r?\n/);
   const blocks = [];
   const headerLines = [];
   let cur = null;
+  let activeKey = "";
   for (const line of lines) {
     const t = line.trim();
     if (t === "#EXT-X-DISCONTINUITY") {
       if (cur) blocks.push(cur);
-      cur = { lines: [line], segments: [], duration: 0, hasDisc: true };
+      cur = { lines: [line], segments: [], duration: 0, hasDisc: true, keyLine: activeKey, ownKey: "" };
       continue;
     }
     if (!cur) {
+      if (t.startsWith("#EXT-X-KEY:")) {
+        activeKey = t;
+        headerLines.push(line);
+        continue;
+      }
       if (t.startsWith("#EXTINF:") || (!t.startsWith("#") && t.length > 0)) {
-        cur = { lines: [], segments: [], duration: 0, hasDisc: false };
+        cur = { lines: [], segments: [], duration: 0, hasDisc: false, keyLine: activeKey, ownKey: "" };
       } else {
         headerLines.push(line);
         continue;
       }
+    }
+    if (t.startsWith("#EXT-X-KEY:")) {
+      activeKey = t;
+      cur.keyLine = t;
+      cur.ownKey = t;
     }
     cur.lines.push(line);
     if (t.startsWith("#EXTINF:")) {
@@ -61554,78 +61684,124 @@ function stripM3u8AdsLocal(m3u8Text) {
     } else if (t === "#EXT-X-ENDLIST") {
       cur.lines.pop();
       blocks.push(cur);
-      blocks.push({ lines: [line], segments: [], duration: 0, isFooter: true });
+      blocks.push({ lines: [line], segments: [], duration: 0, isFooter: true, keyLine: activeKey, ownKey: "" });
       cur = null;
     }
   }
   if (cur) blocks.push(cur);
+  const mediaBlocks = blocks.filter((b) => !b.isFooter && b.segments.length > 0);
+  if (mediaBlocks.length < 2) return { text: src, removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
   const bDur = /* @__PURE__ */ new Map();
+  const kDur = /* @__PURE__ */ new Map();
+  const sDur = /* @__PURE__ */ new Map();
+  const fpCount = /* @__PURE__ */ new Map();
   let totalDur = 0;
-  for (const b of blocks) {
-    if (!b.segments.length) continue;
+  for (const b of mediaBlocks) {
     totalDur += b.duration;
-    const k = bucketOf(b.segments[0]);
-    bDur.set(k, (bDur.get(k) || 0) + b.duration);
+    const bk = bucketOf(b.segments[0]);
+    bDur.set(bk, (bDur.get(bk) || 0) + b.duration);
+    const kk = b.keyLine || "NONE";
+    kDur.set(kk, (kDur.get(kk) || 0) + b.duration);
+    const sh = segShape(b.segments[0]);
+    sDur.set(sh, (sDur.get(sh) || 0) + b.duration);
+    const fp = blockFp(b);
+    if (fp) fpCount.set(fp, (fpCount.get(fp) || 0) + 1);
   }
-  if (totalDur <= 60 || blocks.filter((b) => b.segments.length).length < 2) return src;
-  let dominant = "";
-  let maxD = 0;
-  for (const [k, v] of bDur) {
-    if (v > maxD) {
-      maxD = v;
-      dominant = k;
+  if (totalDur <= 60) return { text: src, removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
+  const topKey = (m) => {
+    let best = "", maxV = -1;
+    for (const [k, v] of m) if (v > maxV) {
+      maxV = v;
+      best = k;
     }
-  }
-  let removedDur = 0;
-  let removed = 0;
+    return best;
+  };
+  const dominant = topKey(bDur);
+  const domKey = topKey(kDur);
+  const domShape = topKey(sDur);
+  const maxShort = mode === "aggressive" ? 60 : mode === "conservative" ? 35 : 50;
+  let removedDur = 0, removed = 0, blocksRemoved = 0;
+  const reasons = /* @__PURE__ */ new Set();
   const kept = [];
-  for (const b of blocks) {
+  let lastKeptKey = "";
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
     if (b.isFooter || !b.segments.length) {
       kept.push(...b.lines);
       continue;
     }
-    const foreignShort = b.hasDisc && bucketOf(b.segments[0]) !== dominant && b.duration > 0 && b.duration <= 45;
-    const adHit = b.segments.some((s2) => adRe.test(s2)) && b.duration <= 60;
-    if ((foreignShort || adHit) && removedDur + b.duration <= totalDur * 0.3) {
+    const repeated = (fpCount.get(blockFp(b)) || 0) >= 2 && b.duration > 0 && b.duration <= 60;
+    const adHit = b.segments.some((s2) => adRe.test(s2)) && b.duration <= 75;
+    const foreignBucket = bucketOf(b.segments[0]) !== dominant && b.duration > 0 && b.duration <= maxShort;
+    const keyMismatch = domKey !== "NONE" && (b.keyLine || "NONE") !== domKey && b.duration > 0 && b.duration <= maxShort;
+    const shapeBreak = b.hasDisc && segShape(b.segments[0]) !== domShape && b.duration > 0 && b.duration <= (mode === "aggressive" ? 50 : 32);
+    const sandwiched = b.hasDisc && i + 1 < blocks.length && blocks[i + 1]?.hasDisc && b.duration > 1 && b.duration <= (mode === "aggressive" ? 45 : 25);
+    let reason = "";
+    if (adHit) reason = "ad_path";
+    else if (repeated) reason = "repeated_block";
+    else if (foreignBucket && (b.hasDisc || i === 0)) reason = "foreign_bucket";
+    else if (mode !== "conservative" && keyMismatch && (b.hasDisc || i === 0)) reason = "key_mismatch";
+    else if (mode !== "conservative" && shapeBreak) reason = "shape_break";
+    else if (mode === "aggressive" && sandwiched) reason = "short_sandwich";
+    if (reason && removedDur + b.duration <= totalDur * 0.3) {
       removedDur += b.duration;
       removed += b.segments.length;
+      blocksRemoved++;
+      reasons.add(reason);
       continue;
     }
+    if (b.keyLine && b.keyLine !== lastKeptKey && !b.ownKey && b.keyLine.startsWith("#EXT-X-KEY:")) {
+      kept.push(b.keyLine);
+    }
     kept.push(...b.lines);
+    if (b.keyLine) lastKeptKey = b.keyLine;
   }
-  return removed > 0 ? [...headerLines, ...kept].join("\n") : src;
+  if (removed === 0) return { text: src, removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
+  return { text: [...headerLines, ...kept].join("\n"), removed, removedSec: Math.round(removedDur), blocksRemoved, reasons: [...reasons] };
 }
       class AccelManifestLoader extends BaseLoader {
         load(context, config2, callbacks) {
           const origUrl = context?.url;
-          if (!accelOrigin || !origUrl || !/^https?:\/\//i.test(origUrl)) {
-            return super.load(context, config2, callbacks);
+          const useAccel = Boolean(accelOrigin && origUrl && /^https?:\/\//i.test(origUrl));
+          let loadContext = context;
+          if (useAccel) {
+            const qs = new URLSearchParams({ sid, u: origUrl });
+            if (referer) qs.set("ref", referer);
+            loadContext = { ...context, url: `${accelOrigin}/accel/fetch?${qs.toString()}` };
           }
-          const qs = new URLSearchParams({ sid, u: origUrl });
-          if (referer) qs.set("ref", referer);
-          const accelUrl = `${accelOrigin}/accel/fetch?${qs.toString()}`;
-          const patchedContext = { ...context, url: accelUrl };
           const wrappedCallbacks = {
             ...callbacks,
             onSuccess: (response, stats, ctx, networkDetails) => {
-              let finalResp = response ? { ...response, url: origUrl } : response;
-              if (!isLive && finalResp && typeof finalResp.data === "string" && useApp.getState().settings?.filterAds !== false) {
+              let finalResp = response ? { ...response, url: origUrl || response.url } : response;
+              const curSettings = useApp.getState().settings;
+              if (!isLive && finalResp && typeof finalResp.data === "string" && curSettings?.filterAds !== false) {
                 try {
-                  finalResp = { ...finalResp, data: stripM3u8AdsLocal(finalResp.data) };
+                  const res = stripM3u8AdsLocal(finalResp.data, curSettings?.adFilterLevel || "balanced");
+                  if (res.removed > 0) {
+                    finalResp = { ...finalResp, data: res.text };
+                    const prev = host._tvboxAdStats || { removed: 0, removedSec: 0, blocksRemoved: 0, reasons: [] };
+                    host._tvboxAdStats = {
+                      removed: prev.removed + res.removed,
+                      removedSec: prev.removedSec + res.removedSec,
+                      blocksRemoved: prev.blocksRemoved + res.blocksRemoved,
+                      reasons: [...new Set([...prev.reasons, ...res.reasons])]
+                    };
+                    host.emit?.("tvbox:ad-filtered", host._tvboxAdStats);
+                  }
                 } catch {
                 }
               }
               callbacks.onSuccess?.(
                 finalResp,
                 stats,
-                ctx ? { ...ctx, url: origUrl } : ctx,
+                ctx ? { ...ctx, url: origUrl || ctx.url } : ctx,
                 networkDetails
               );
             },
             onError: (error2, ctx, networkDetails, stats) => {
               callbacks.onError?.(
                 error2,
-                ctx ? { ...ctx, url: origUrl } : ctx,
+                ctx ? { ...ctx, url: origUrl || ctx.url } : ctx,
                 networkDetails,
                 stats
               );
@@ -61633,12 +61809,12 @@ function stripM3u8AdsLocal(m3u8Text) {
             onTimeout: (stats, ctx, networkDetails) => {
               callbacks.onTimeout?.(
                 stats,
-                ctx ? { ...ctx, url: origUrl } : ctx,
+                ctx ? { ...ctx, url: origUrl || ctx.url } : ctx,
                 networkDetails
               );
             }
           };
-          return super.load(patchedContext, config2, wrappedCallbacks);
+          return super.load(loadContext, config2, wrappedCallbacks);
         }
       }
       const hls = new Hls({
@@ -61649,11 +61825,7 @@ function stripM3u8AdsLocal(m3u8Text) {
         highBufferWatchdogPeriod: 2,
         nudgeMaxRetry: 6,
         manifestLoadingTimeOut: 15e3,
-        // 默认 abrEwmaDefaultEstimate 是 500kbps：多档直播会先从最低档起播，
-        // 糊着放好几秒才慢慢往上爬。实测公开 IPTV 的 master 播放列表里
-        // 多档的虽然只占少数，但档位差距能到 3 倍（691k–2231k），值得起播就给足。
-        abrEwmaDefaultEstimate: 4e6,
-        // 直播断流大多是短暂丢包，多给几次重试
+        abrEwmaDefaultEstimate: 8e6,
         manifestLoadingMaxRetry: 3,
         levelLoadingMaxRetry: 4,
         fragLoadingMaxRetry: 6,
@@ -61666,7 +61838,8 @@ function stripM3u8AdsLocal(m3u8Text) {
             errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 8e3 }
           }
         },
-        ...accelOrigin ? { fLoader: AccelFragLoader, pLoader: AccelManifestLoader } : {},
+        pLoader: AccelManifestLoader,
+        ...accelOrigin ? { fLoader: AccelFragLoader } : {},
         xhrSetup: referer ? (xhr, reqUrl) => {
           if (accelOrigin && typeof reqUrl === "string" && reqUrl.startsWith(accelOrigin)) return;
           try {
@@ -61703,6 +61876,17 @@ function stripM3u8AdsLocal(m3u8Text) {
       hls.loadSource(url);
       hls.attachMedia(video);
       host.hls = hls;
+      let lastFragCc = -1;
+      hls.on(Hls.Events.FRAG_CHANGED, (_evt, data) => {
+        const cc = Number(data?.frag?.cc);
+        if (Number.isFinite(cc)) {
+          if (lastFragCc >= 0 && cc !== lastFragCc && !isLive) {
+            host._tvboxRuntimeJumps = (host._tvboxRuntimeJumps || 0) + 1;
+            host.emit?.("tvbox:ad-jump", { cc, jumps: host._tvboxRuntimeJumps });
+          }
+          lastFragCc = cc;
+        }
+      });
       hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
         if (!Array.isArray(data.levels) || data.levels.length < 2) return;
         const prefRes = readLsNumber(TVBOX_PREF_RES_KEY, -1, -1, 4320);
@@ -61834,7 +62018,8 @@ function createArt(el, opts) {
   const hls = isHls(opts.url);
   const initVol = readLsNumber(TVBOX_VOL_KEY, 0.8, 0, 1);
   const initMuted = readLsString(TVBOX_MUTE_KEY, "0") === "1";
-  const initEnhanceId = readLsString(TVBOX_ENHANCE_KEY, "standard");
+  const initEnhanceFallback = useApp.getState().settings?.defaultEnhance || "clear";
+  const initEnhanceId = readLsString(TVBOX_ENHANCE_KEY, initEnhanceFallback);
   const initEnhance = ENHANCE_PRESETS.find((p) => p.id === initEnhanceId) || ENHANCE_PRESETS[0];
   const initGain = readLsNumber(TVBOX_GAIN_KEY, 1, 1, 2);
   const initSpeed = opts.live ? 1 : readLsNumber(TVBOX_SPEED_KEY, 1, 0.5, 2);
@@ -62446,6 +62631,10 @@ function Player2() {
   const [retrySeq, setRetrySeq] = reactExports.useState(0);
   const [autoNextSec, setAutoNextSec] = reactExports.useState(0);
   const [subName, setSubName] = reactExports.useState("");
+  const [widescreen, setWidescreen] = reactExports.useState(false);
+  const [diagOpen, setDiagOpen] = reactExports.useState(false);
+  const [adStats, setAdStats] = reactExports.useState(null);
+  const [liveRes, setLiveRes] = reactExports.useState("");
   const autoNextTimerRef = reactExports.useRef(null);
   const subInputRef = reactExports.useRef(null);
   const subBlobUrlRef = reactExports.useRef("");
@@ -62565,6 +62754,8 @@ function Player2() {
     setBufAhead(0);
     setAccelStats(null);
     setVideoErrFlag(false);
+    setAdStats(null);
+    setLiveRes("");
     let alive = true;
     let art = null;
     let lastSaved = 0;
@@ -62681,6 +62872,30 @@ function Player2() {
       art.on("ready", () => {
         tryResumeSeek();
         applyPrefs();
+        if (art._tvboxAdStats) setAdStats(art._tvboxAdStats);
+        if (art._tvboxRes?.short) setLiveRes(art._tvboxRes.short);
+      });
+      art.on("tvbox:state", () => {
+        if (art._tvboxRes?.short) setLiveRes(art._tvboxRes.short);
+      });
+      art.on("tvbox:ad-filtered", (st) => {
+        if (!alive || !st) return;
+        setAdStats(st);
+        if (!isLocal && siteKey) {
+          window.__tvboxSiteAdHits = window.__tvboxSiteAdHits || {};
+          window.__tvboxSiteAdHits[siteKey] = (window.__tvboxSiteAdHits[siteKey] || 0) + 1;
+        }
+        try {
+          art.notice.show = `已自动拦截 ${st.blocksRemoved} 段广告（省 ${st.removedSec}s）`;
+        } catch {
+        }
+      });
+      art.on("tvbox:ad-jump", () => {
+        if (!alive) return;
+        try {
+          art.notice.show = "检测到流切换（若出现广告可按 ] 跳过 15s）";
+        } catch {
+        }
       });
       const origAlertVol = Number(settings?.defaultVolume);
       void origAlertVol;
@@ -62922,6 +63137,13 @@ function Player2() {
         const nv = Math.max(0, (v.volume ?? 1) - 0.05);
         a2.volume = nv;
         a2.notice.show = `音量 ${Math.round(nv * 100)}%`;
+      } else if (e.key === "]") {
+        e.preventDefault();
+        const step = e.shiftKey ? 30 : 15;
+        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+        const t = dur > 0 ? Math.min(dur - 1, (v.currentTime || 0) + step) : (v.currentTime || 0) + step;
+        a2.currentTime = t;
+        a2.notice.show = `已跳过广告 +${step} 秒 · ${formatClock(t)}`;
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault();
         a2._tvboxToggleFs?.();
@@ -63020,6 +63242,15 @@ function Player2() {
       `/play/${encodeURIComponent(siteKey)}/${encodeURIComponent(vodId)}/${lineIndex}/${index}`
     );
   };
+  const skipAd = (sec = 15) => {
+    const a2 = artRef.current;
+    const v = a2?.video;
+    if (!a2 || !v) return;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const t = dur > 0 ? Math.min(dur - 1, (v.currentTime || 0) + sec) : (v.currentTime || 0) + sec;
+    a2.currentTime = t;
+    a2.notice.show = `已跳过广告 +${sec} 秒 · ${formatClock(t)}`;
+  };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page page-player", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-head", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => navigate(-1), children: [
@@ -63031,9 +63262,17 @@ function Player2() {
         line?.name,
         " · ",
         episode.name
-      ] })
+      ] }),
+      liveRes ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-accent mono", children: liveRes }) : null,
+      adStats?.blocksRemoved > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tag tag-success", title: `原因：${(adStats.reasons || []).join(", ")}`, children: [
+        "已滤 ",
+        adStats.blocksRemoved,
+        " 段广告 · 省 ",
+        adStats.removedSec,
+        "s"
+      ] }) : null
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-layout", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `player-layout${widescreen ? " is-wide" : ""}`, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-main", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-stage", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: containerRef, className: "player-stage-inner" }),
@@ -63084,8 +63323,15 @@ function Player2() {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-bar", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm btn-primary", onClick: () => artRef.current?._tvboxToggleFs?.(), children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "maximize", size: 13 }),
-            " 横屏全屏"
+            " 全屏"
           ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm ${widescreen ? "btn-primary" : ""}`, onClick: () => setWidescreen((w) => !w), title: "展开/收起右侧选集栏", children: [
+            widescreen ? "退出宽屏" : "剧场宽屏"
+          ] }),
+          !isLocal ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => skipAd(15), title: "快捷键 ] 跳过 15 秒，Shift+] 跳过 30 秒", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "skip", size: 13 }),
+            " 跳过广告 +15s"
+          ] }) : null,
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => void togglePip(), children: [
             "画中画"
           ] }),
@@ -63097,34 +63343,12 @@ function Player2() {
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "external", size: 13 }),
             " 外部播放器"
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-sm",
-              onClick: () => {
-                void copyTextSafely(episode.rawPath || episode.url).then(
-                  () => setHint(isLocal ? "本地路径已复制到剪贴板" : "地址已复制到剪贴板"),
-                  () => setHint("复制失败，可以手动选中下面的地址")
-                );
-              },
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "link", size: 13 }),
-                isLocal ? " 复制路径" : " 复制地址"
-              ]
-            }
-          )
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm btn-ghost ${diagOpen ? "is-active" : ""}`, onClick: () => setDiagOpen((o) => !o), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "activity", size: 13 }),
+            diagOpen ? " 收起流信息" : ` 流信息${diag.speedText ? ` · ${diag.speedText}` : ""}`
+          ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          StreamDiagBar,
-          {
-            diag,
-            stats: accelStats,
-            stallCount,
-            onRetry: isLocal ? void 0 : () => setRetrySeq((n2) => n2 + 1),
-            onOpenSettings: isLocal ? void 0 : () => navigate("/settings")
-          }
-        ),
         error2 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "banner banner-danger", children: error2 }) : null,
         !direct && betterLine >= 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "banner banner-info", children: [
           "这条线路放不出来时，可以试试",
@@ -63141,23 +63365,53 @@ function Player2() {
           )
         ] }) : null,
         hint ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "banner banner-info", children: hint }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: "player-url mono",
-            title: `点击用系统默认浏览器打开：
-${episode.url}`,
-            onClick: () => void openInBrowser(),
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "player-url-text", children: episode.url }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "player-url-go", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "external", size: 12 }),
-                "浏览器打开"
-              ] })
-            ]
-          }
-        )
+        diagOpen ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-diag-drawer", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            StreamDiagBar,
+            {
+              diag,
+              stats: accelStats,
+              stallCount,
+              onRetry: isLocal ? void 0 : () => setRetrySeq((n2) => n2 + 1),
+              onOpenSettings: isLocal ? void 0 : () => navigate("/settings")
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 8, marginTop: 8 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                className: "player-url mono grow",
+                title: `点击用系统默认浏览器打开：\n${episode.url}`,
+                onClick: () => void openInBrowser(),
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "player-url-text", children: episode.url }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "player-url-go", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "external", size: 12 }),
+                    "浏览器打开"
+                  ] })
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-sm",
+                onClick: () => {
+                  void copyTextSafely(episode.rawPath || episode.url).then(
+                    () => setHint(isLocal ? "本地路径已复制到剪贴板" : "地址已复制到剪贴板"),
+                    () => setHint("复制失败，可以手动选中下面的地址")
+                  );
+                },
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "link", size: 13 }),
+                  " 复制"
+                ]
+              }
+            )
+          ] })
+        ] }) : null
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "player-side", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-side-head", children: [
@@ -64631,10 +64885,25 @@ function PlaybackPrefSection({ settings, onPatch }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 160px" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "过滤贴片广告" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${settings.filterAds !== false ? "active" : ""}`, onClick: () => void onPatch({ filterAds: settings.filterAds === false }), children: settings.filterAds !== false ? "已开启" : "已关闭" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", children: "自动跳过点播异源贴片片段" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", children: "6 维特征拦截插播与片头贴片" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 165px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "广告监测灵敏度" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "input", value: settings.adFilterLevel || "balanced", onChange: (e) => void onPatch({ adFilterLevel: e.target.value }), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "conservative", children: "保守（零误杀）" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "balanced", children: "平衡（推荐）" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "aggressive", children: "激进（强力拦截）" })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 165px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "默认画质增强" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: "input", value: settings.defaultEnhance || "clear", onChange: (e) => {
+            writeLs(TVBOX_ENHANCE_KEY, e.target.value);
+            void onPatch({ defaultEnhance: e.target.value });
+          }, children: ENHANCE_PRESETS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.label }, p.id)) })
         ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginTop: 8 }, children: "电脑端播放快捷键：空格 暂停/继续 · ←/→ 快退/快进 10 秒 · ↑/↓ 音量 · F 全屏 · Esc 退出全屏" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginTop: 8 }, children: "电脑端播放快捷键：空格 暂停/继续 · ←/→ 快退/快进 10 秒 · ] 跳过广告 15 秒（Shift+] 30 秒）· ↑/↓ 音量 · F 全屏 · Esc 退出全屏" })
     ] })
   ] });
 }
@@ -65268,6 +65537,22 @@ function GeneralSettings({ settings, onPatch }) {
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", children: "单个站点搜索与详情请求的最长等待时间" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "外观主题" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "select",
+            {
+              className: "input",
+              value: draft.theme || "dark",
+              onChange: (e) => setDraft({ ...draft, theme: e.target.value }),
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "dark", children: "暗夜影院（推荐）" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "light", children: "清新日间" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "system", children: "跟随系统" })
+              ]
+            }
+          )
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "界面密度" }),

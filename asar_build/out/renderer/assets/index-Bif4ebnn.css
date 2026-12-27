@@ -4706,3 +4706,328 @@ body.tv-mode .local-file-card.tv-focused {
   color: var(--text);
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   v1.2.0 视觉重构：暗夜影院 / 清新日间双主题 + 沉浸详情页 + 影院宽屏播放
+   ========================================================================== */
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #14171f;
+  --bg-2: #1b1f2a;
+  --bg-3: #232836;
+  --bg-hover: #282e3e;
+  --surface-page: #0f1117;
+  --surface-card: #171b24;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #eef1f7;
+  --text-2: #b4bccb;
+  --text-3: #7d8699;
+  --text-4: #565e70;
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.15);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 10px 26px rgba(0, 0, 0, 0.38);
+  --shadow-3: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 20px 52px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --surface-page: #f5f6fa;
+  --surface-card: #ffffff;
+}
+
+/* 统一暗夜/日间核心容器表面 */
+.app-content {
+  background: var(--surface-page, #f5f6fa);
+}
+
+:root[data-theme='dark'] .boot,
+:root[data-theme='dark'] .app-shell {
+  background: var(--surface-page);
+}
+
+:root[data-theme='dark'] .sidebar {
+  background: #12151c;
+  border-right-color: var(--border);
+}
+
+:root[data-theme='dark'] .topbar {
+  background: rgba(18, 21, 28, 0.84);
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme='dark'] .search-box input {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+:root[data-theme='dark'] .search-box input:focus {
+  background: #1a1f2b;
+  border-color: var(--accent);
+}
+
+:root[data-theme='dark'] .panel,
+:root[data-theme='dark'] .bili-channel-bar,
+:root[data-theme='dark'] .browse-filter-panel,
+:root[data-theme='dark'] .pager-bar,
+:root[data-theme='dark'] .hero,
+:root[data-theme='dark'] .first-run-step,
+:root[data-theme='dark'] .toast,
+:root[data-theme='dark'] .confirm-card,
+:root[data-theme='dark'] .source-item,
+:root[data-theme='dark'] .continue-card,
+:root[data-theme='dark'] .live-embed-toolbar,
+:root[data-theme='dark'] .detail-hero,
+:root[data-theme='dark'] .player-side,
+:root[data-theme='dark'] .player-diag-drawer,
+:root[data-theme='dark'] .player-diag {
+  background: var(--surface-card);
+  border-color: var(--border);
+}
+
+:root[data-theme='dark'] .btn,
+:root[data-theme='dark'] .chip,
+:root[data-theme='dark'] .input,
+:root[data-theme='dark'] select.input,
+:root[data-theme='dark'] .episode,
+:root[data-theme='dark'] .pager-btn {
+  background: var(--bg-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-theme='dark'] .btn:hover:not(:disabled),
+:root[data-theme='dark'] .chip:hover,
+:root[data-theme='dark'] .episode:hover,
+:root[data-theme='dark'] .pager-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent-border);
+}
+
+:root[data-theme='dark'] .btn-primary,
+:root[data-theme='dark'] .btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+:root[data-theme='dark'] .btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+:root[data-theme='dark'] .btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: transparent;
+  color: var(--text);
+}
+
+:root[data-theme='dark'] .chip.active,
+:root[data-theme='dark'] .episode.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+:root[data-theme='dark'] .nav-item.active .nav-count {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--accent);
+}
+
+:root[data-theme='dark'] .list-row {
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme='dark'] .list-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+:root[data-theme='dark'] .tag-outline {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-strong);
+  color: var(--text-2);
+}
+
+:root[data-theme='dark'] .code-block {
+  background: #0d1016;
+  border-color: var(--border);
+  color: #c8d3e8;
+}
+
+:root[data-theme='dark'] .banner-info {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.3);
+  color: #bfdbfe;
+}
+
+:root[data-theme='dark'] .banner-success {
+  background: var(--success-soft);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #bbf7d0;
+}
+
+:root[data-theme='dark'] .banner-warn {
+  background: var(--warn-soft);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+:root[data-theme='dark'] .banner-danger {
+  background: var(--danger-soft);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
+
+:root[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: content-box;
+}
+
+:root[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+  background-clip: content-box;
+}
+
+/* ---------- 精致海报卡片 & 画质角标 & 悬浮播放按钮 ---------- */
+.poster-top-badge.quality {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.38);
+}
+
+.poster-hover-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.84);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(20, 22, 30, 0.68);
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 180ms var(--ease), transform 200ms var(--ease), background 180ms var(--ease);
+}
+
+.vod-card:hover .poster-hover-play {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.vod-card:hover .poster-hover-play:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.vod-card-site {
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vod-card:hover {
+  transform: translateY(-3px);
+}
+
+/* ---------- 详情页：环境光模糊头图 + 选集分组 ---------- */
+.detail-hero-ambient {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+}
+
+.detail-hero-bg {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(32px) saturate(1.35);
+  opacity: 0.24;
+  transform: scale(1.1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme='dark'] .detail-hero-bg {
+  opacity: 0.34;
+}
+
+.detail-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.72) 55%, rgba(255, 255, 255, 0.9) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme='dark'] .detail-hero-scrim {
+  background: linear-gradient(120deg, rgba(16, 19, 27, 0.88) 0%, rgba(16, 19, 27, 0.72) 55%, rgba(16, 19, 27, 0.92) 100%);
+}
+
+.detail-hero-ambient > .poster,
+.detail-hero-ambient > .detail-info {
+  position: relative;
+  z-index: 1;
+}
+
+.ep-range-chips {
+  margin-bottom: 10px;
+}
+
+/* ---------- 播放页：剧场宽屏模式 & 折叠流信息抽屉 & 硬件合成 ---------- */
+.player-layout.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.player-layout.is-wide .player-side {
+  display: none;
+}
+
+.player-stage video {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.player-diag-drawer {
+  padding: 12px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--surface-card, #fff);
+  box-shadow: var(--shadow-1);
+}
+
+.btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 顶部导航减负紧凑间距 */
+.bili-channel-bar {
+  padding: 6px 12px;
+  margin-bottom: 14px;
+}
+
+.browse-filter-panel {
+  padding: 12px 14px;
+  gap: 8px;
+  margin-bottom: 14px;
+}

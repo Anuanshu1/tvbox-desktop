@@ -243,7 +243,7 @@ const s3Start = idxOf('const NAME$2 = "settings";');
 const s3End = idxOf('const PROBE_TARGET =') - 1;
 let slice3 = slice(s3Start, s3End > s3Start ? s3End : 2424);
 const s4Start = idxOf('const STATS = "parse-stats";');
-const s4End = idxOf('const DATA_DIR =') - 1;
+const s4End = idxOf('function resolveDataDir()') - 1;
 let slice4 = slice(s4Start, s4End);
 
 // Patch node_fs / promises reads cleanly for Android virtual store://
@@ -512,7 +512,8 @@ window.api = {
       }
       throw new Error('未检测到外部播放器支持');
     },
-    accelOrigin: async () => globalThis.location.origin
+    accelOrigin: async () => globalThis.location.origin,
+    probeStream: wrap((url, referer) => probeStreamQuality(url, referer))
   },
   parse: {
     list: wrap(() => listParses()),

@@ -67,7 +67,8 @@ const IPC = {
   remoteCommand: "remote:command",
   updateCheck: "update:check",
   updateInstall: "update:install",
-  updateProgress: "update:progress"
+  updateProgress: "update:progress",
+  streamProbe: "stream:probe"
 };
 const api = {
   info: () => electron.ipcRenderer.invoke(IPC.appInfo),
@@ -151,7 +152,8 @@ const api = {
   player: {
     detect: () => electron.ipcRenderer.invoke(IPC.playerDetect),
     open: (url, title) => electron.ipcRenderer.invoke(IPC.playerOpen, url, title),
-    accelOrigin: () => electron.ipcRenderer.invoke(IPC.playerAccelOrigin)
+    accelOrigin: () => electron.ipcRenderer.invoke(IPC.playerAccelOrigin),
+    probeStream: (url, referer) => electron.ipcRenderer.invoke(IPC.streamProbe, url, referer)
   },
   parse: {
     list: () => electron.ipcRenderer.invoke(IPC.parseList),
