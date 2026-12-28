@@ -17164,9 +17164,14 @@ function compareSemver(a2, b) {
   }
   return 0;
 }
+const SUB_AD_LINE_RE = /(开元棋牌|澳门.*(?:赌场|娱乐|葡京|威尼斯)|博彩|注册即送|首存送|棋牌.*真人|新葡京|太阳城|[a-z0-9]{4,}\.(?:com|cc|vip|xyz|tv)\s*(?:注册|送|棋牌|娱乐|真人))/i;
 function tvboxSrtToVtt(text) {
   const clean = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const body = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  const body = clean
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")
+    .split("\n")
+    .filter((line) => !SUB_AD_LINE_RE.test(line))
+    .join("\n");
   return /^WEBVTT/i.test(body.trim()) ? body : `WEBVTT\n\n${body}`;
 }
 const useApp = create((set, get2) => ({
@@ -17550,6 +17555,11 @@ function applyTheme(settings) {
   const root = document.documentElement;
   const resolved = resolveThemeMode(settings?.theme || "dark");
   root.dataset.theme = resolved;
+  root.dataset.platform = window.api?.isAndroid ? (window.api?.isTv ? "tv" : "android") : "desktop";
+  try {
+    window.AndroidHost?.setThemeMode?.(resolved === "dark");
+  } catch {
+  }
   if (settings.accent) {
     root.style.setProperty("--accent", settings.accent);
     root.style.setProperty("--accent-hover", shade(settings.accent, resolved === "dark" ? 10 : -12));
@@ -17740,7 +17750,7 @@ function Sidebar() {
     { to: "/local", label: "本地视频", icon: "folder" },
     { to: "/library", label: "收藏与历史", icon: "star" },
     { to: "/sites", label: "影视源", icon: "layers", count: enabledSites },
-    { to: "/settings", label: "设置", icon: "settings", count: sources.length || void 0 }
+    { to: "/settings", label: "设置", icon: "settings" }
   ];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: `sidebar${collapsed ? " collapsed" : ""}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "sidebar-brand", children: [
@@ -17891,19 +17901,6 @@ function TopBar() {
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 14 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: resolvedTheme === "dark" ? " 日间" : " 暗夜" })
-        ]
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "button",
-      {
-        type: "button",
-        className: `btn btn-sm ${isMobileWin ? "btn-primary" : "btn-ghost"}`,
-        onClick: () => void window.api?.toggleMobile?.(),
-        title: isMobileWin ? "切换回桌面版窗口" : "切换为手机版竖屏视图 (412×860)",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: isMobileWin ? "monitor" : "smartphone", size: 14 }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: isMobileWin ? " 桌面版" : " 手机版" })
         ]
       }
     ),
@@ -61510,6 +61507,14 @@ const GAIN_LEVELS = [
   { value: 1.6, label: "160% 响亮" },
   { value: 2, label: "200% 强效" }
 ];
+const WM_PRESETS = [
+  { id: "off", label: "关闭" },
+  { id: "br", label: "右下角柔化" },
+  { id: "tr", label: "右上角柔化" },
+  { id: "top", label: "顶部跑马灯" },
+  { id: "br_top", label: "右下+顶部" },
+  { id: "zoom", label: "微裁边去角标" }
+];
 function readLsNumber(key, fallback, min, max) {
   try {
     const raw = localStorage.getItem(key);
@@ -62016,6 +62021,8 @@ function copyTextFallback(value) {
 function createArt(el, opts) {
   ensureSharpenSvgFilter();
   const hls = isHls(opts.url);
+  const isAndroidPhone = Boolean(window.api?.isAndroid && !window.api?.isTv);
+  const isMobileTouch = isAndroidPhone || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches) && Math.min(window.innerWidth, window.innerHeight) <= 520);
   const initVol = readLsNumber(TVBOX_VOL_KEY, 0.8, 0, 1);
   const initMuted = readLsString(TVBOX_MUTE_KEY, "0") === "1";
   const initEnhanceFallback = useApp.getState().settings?.defaultEnhance || "clear";
@@ -62023,10 +62030,39 @@ function createArt(el, opts) {
   const initEnhance = ENHANCE_PRESETS.find((p) => p.id === initEnhanceId) || ENHANCE_PRESETS[0];
   const initGain = readLsNumber(TVBOX_GAIN_KEY, 1, 1, 2);
   const initSpeed = opts.live ? 1 : readLsNumber(TVBOX_SPEED_KEY, 1, 0.5, 2);
+  const initWmId = useApp.getState().settings?.watermarkMask || "off";
   let audioCtx = null;
   let gainNode = null;
   let currentGain = initGain;
   let currentEnhance = initEnhance;
+  let currentWm = WM_PRESETS.find((w) => w.id === initWmId)?.id || "off";
+  const applyWatermarkMask = (mode, showNotice = false) => {
+    const next = WM_PRESETS.find((w) => w.id === mode)?.id || "off";
+    currentWm = next;
+    const playerEl = art?.template?.$player;
+    const v = art?.template?.$video;
+    if (playerEl) {
+      let layer = playerEl.querySelector(".tvbox-wm-layer");
+      if (!layer) {
+        layer = document.createElement("div");
+        layer.className = "tvbox-wm-layer";
+        layer.innerHTML = '<div class="tvbox-wm-patch wm-br"></div><div class="tvbox-wm-patch wm-tr"></div><div class="tvbox-wm-patch wm-top"></div>';
+        playerEl.appendChild(layer);
+      }
+      layer.dataset.mode = next;
+    }
+    if (v) {
+      v.style.transform = next === "zoom" ? "scale(1.09) translateZ(0)" : "translateZ(0)";
+    }
+    if (art) {
+      art._tvboxWmId = next;
+      art.emit("tvbox:state");
+      if (showNotice) {
+        const lbl = WM_PRESETS.find((w) => w.id === next)?.label || "关闭";
+        art.notice.show = `水印遮罩：${lbl}`;
+      }
+    }
+  };
   const applyEnhance = (preset, showNotice = false) => {
     currentEnhance = preset;
     writeLs(TVBOX_ENHANCE_KEY, preset.id);
@@ -62083,17 +62119,17 @@ function createArt(el, opts) {
     autoplay: true,
     volume: initVol,
     muted: initMuted,
-    pip: true,
-    fullscreen: true,
-    fullscreenWeb: true,
+    pip: !isMobileTouch,
+    fullscreen: !window.AndroidHost,
+    fullscreenWeb: Boolean(window.AndroidHost),
     setting: true,
     hotkey: true,
-    playbackRate: !opts.live,
+    playbackRate: false,
     aspectRatio: true,
-    flip: true,
-    screenshot: true,
+    flip: false,
+    screenshot: !isMobileTouch,
     miniProgressBar: true,
-    airplay: true,
+    airplay: false,
     theme: opts.accent ?? "#2563EB",
     lang: "zh-CN",
     moreVideoAttr: {
@@ -62118,6 +62154,21 @@ function createArt(el, opts) {
         }
       },
       {
+        name: "tvbox-wm",
+        html: "水印遮罩",
+        tooltip: WM_PRESETS.find((w) => w.id === currentWm)?.label || "关闭",
+        selector: WM_PRESETS.map((w) => ({
+          value: w.id,
+          html: w.label,
+          default: w.id === currentWm
+        })),
+        onSelect(item) {
+          applyWatermarkMask(item.value, true);
+          void useApp.getState().updateSettings({ watermarkMask: item.value });
+          return WM_PRESETS.find((w) => w.id === item.value)?.label || "关闭";
+        }
+      },
+      {
         name: "tvbox-gain",
         html: "音量增强",
         tooltip: `${Math.round(initGain * 100)}%`,
@@ -62135,11 +62186,13 @@ function createArt(el, opts) {
   });
   art._tvboxEnhanceId = currentEnhance.id;
   art._tvboxGain = currentGain;
+  art._tvboxWmId = currentWm;
   art._tvboxRes = null;
   art._tvboxSetEnhance = (id) => {
     const preset = ENHANCE_PRESETS.find((p) => p.id === id) || ENHANCE_PRESETS[0];
     applyEnhance(preset, true);
   };
+  art._tvboxSetWm = (mode) => applyWatermarkMask(mode, true);
   art._tvboxSetGain = (val) => applyGain(val, true);
   art._tvboxSetLevel = (levelIdx) => {
     const inst = art.hls;
@@ -62174,24 +62227,15 @@ function createArt(el, opts) {
         name: "tvbox-quality",
         position: "right",
         index: 10,
-        style: { marginRight: "8px" },
-        html: `${short}${currentEnhance.id !== "standard" ? ` · ${currentEnhance.label.slice(0, 2)}` : ""}`,
-        tooltip: `${full} · 点击切换画质增强`,
-        selector: ENHANCE_PRESETS.map((p) => ({
-          value: p.id,
-          html: `${p.label}${p.id === "standard" ? ` (${short})` : ""}`,
-          default: p.id === currentEnhance.id
-        })),
-        onSelect(item) {
-          const preset = ENHANCE_PRESETS.find((p) => p.id === item.value) || ENHANCE_PRESETS[0];
-          applyEnhance(preset, true);
-          return `${short}${preset.id !== "standard" ? ` · ${preset.label.slice(0, 2)}` : ""}`;
-        }
+        style: { marginRight: "6px", pointerEvents: "none", opacity: "0.86" },
+        html: `<span class="tvbox-res-badge">${short}</span>`,
+        tooltip: full
       });
     }
   };
   art.on("ready", () => {
     applyEnhance(currentEnhance, false);
+    applyWatermarkMask(currentWm, false);
     if (currentGain > 1) applyGain(currentGain, false);
     if (!opts.live && initSpeed !== 1) art.playbackRate = initSpeed;
     syncResolution();
@@ -62220,71 +62264,58 @@ function createArt(el, opts) {
       }
     });
   }
-  const volWrap = document.createElement("div");
-  volWrap.className = "tvbox-in-vol";
-  const muteBtn = document.createElement("button");
-  muteBtn.type = "button";
-  muteBtn.className = "tvbox-in-vol-mute";
-  muteBtn.title = "静音 / 取消静音";
-  const volRange = document.createElement("input");
-  volRange.type = "range";
-  volRange.className = "tvbox-in-vol-range";
-  volRange.min = "0";
-  volRange.max = "100";
-  volRange.step = "1";
-  volRange.setAttribute("aria-label", "音量大小");
-  const volPct = document.createElement("span");
-  volPct.className = "tvbox-in-vol-pct";
-  const gainSel = document.createElement("select");
-  gainSel.className = "tvbox-in-vol-gain";
-  gainSel.setAttribute("aria-label", "音量增益");
-  gainSel.title = "音量放大增益";
-  for (const g of GAIN_LEVELS) {
-    const o = document.createElement("option");
-    o.value = String(g.value);
-    o.textContent = g.value === 1 ? "100%" : `${Math.round(g.value * 100)}%`;
-    if (g.value === initGain) o.selected = true;
-    gainSel.appendChild(o);
-  }
-  volWrap.append(muteBtn, volRange, volPct, gainSel);
-  const stopBubble = (e) => e.stopPropagation();
-  for (const evt of ["click", "mousedown", "touchstart", "touchmove", "pointerdown"]) {
-    volRange.addEventListener(evt, stopBubble, { passive: true });
-    gainSel.addEventListener(evt, stopBubble, { passive: true });
-  }
-  muteBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    art.muted = !art.muted;
-  });
-  const onRangeVol = (e) => {
-    e.stopPropagation();
-    const v = Math.min(1, Math.max(0, Number(volRange.value) / 100));
-    if (art.muted && v > 0) art.muted = false;
-    art.volume = v;
+  let refreshInVol = () => {
   };
-  volRange.addEventListener("input", onRangeVol);
-  volRange.addEventListener("change", onRangeVol);
-  gainSel.addEventListener("change", (e) => {
-    e.stopPropagation();
-    applyGain(Number(gainSel.value), true);
-  });
-  const svgVolOn = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
-  const svgVolOff = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>';
-  const refreshInVol = () => {
-    const mutedOrZero = art.muted || art.volume === 0;
-    const pct = mutedOrZero ? 0 : Math.round((art.volume ?? 0.8) * 100);
-    muteBtn.innerHTML = mutedOrZero ? svgVolOff : svgVolOn;
-    volRange.value = String(pct);
-    volPct.textContent = `${pct}%`;
-    gainSel.value = String(currentGain);
-  };
-  refreshInVol();
-  art.controls.add({
-    name: "tvbox-volume",
-    position: "left",
-    index: 22,
-    html: volWrap
-  });
+  if (!isMobileTouch) {
+    const volWrap = document.createElement("div");
+    volWrap.className = "tvbox-in-vol";
+    const muteBtn = document.createElement("button");
+    muteBtn.type = "button";
+    muteBtn.className = "tvbox-in-vol-mute";
+    muteBtn.title = "静音 / 取消静音";
+    const volRange = document.createElement("input");
+    volRange.type = "range";
+    volRange.className = "tvbox-in-vol-range";
+    volRange.min = "0";
+    volRange.max = "100";
+    volRange.step = "1";
+    volRange.setAttribute("aria-label", "音量大小");
+    const volPct = document.createElement("span");
+    volPct.className = "tvbox-in-vol-pct";
+    volWrap.append(muteBtn, volRange, volPct);
+    const stopBubble = (e) => e.stopPropagation();
+    for (const evt of ["click", "mousedown", "touchstart", "touchmove", "pointerdown"]) {
+      volRange.addEventListener(evt, stopBubble, { passive: true });
+    }
+    muteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      art.muted = !art.muted;
+    });
+    const onRangeVol = (e) => {
+      e.stopPropagation();
+      const v = Math.min(1, Math.max(0, Number(volRange.value) / 100));
+      if (art.muted && v > 0) art.muted = false;
+      art.volume = v;
+    };
+    volRange.addEventListener("input", onRangeVol);
+    volRange.addEventListener("change", onRangeVol);
+    const svgVolOn = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+    const svgVolOff = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>';
+    refreshInVol = () => {
+      const mutedOrZero = art.muted || art.volume === 0;
+      const pct = mutedOrZero ? 0 : Math.round((art.volume ?? 0.8) * 100);
+      muteBtn.innerHTML = mutedOrZero ? svgVolOff : svgVolOn;
+      volRange.value = String(pct);
+      volPct.textContent = `${pct}%`;
+    };
+    refreshInVol();
+    art.controls.add({
+      name: "tvbox-volume",
+      position: "left",
+      index: 22,
+      html: volWrap
+    });
+  }
   if (!opts.live) {
     const speedLabel = (r) => r === 1 ? "倍速" : `${r}x`;
     art.controls.add({
@@ -63251,6 +63282,14 @@ function Player2() {
     a2.currentTime = t;
     a2.notice.show = `已跳过广告 +${sec} 秒 · ${formatClock(t)}`;
   };
+  const wmMode = settings?.watermarkMask || "off";
+  const cycleWm = () => {
+    const order = ["off", "br", "top", "br_top", "zoom"];
+    const next = order[(order.indexOf(wmMode) + 1) % order.length];
+    artRef.current?._tvboxSetWm?.(next);
+    void useApp.getState().updateSettings({ watermarkMask: next });
+  };
+  const wmLabel = WM_PRESETS.find((w) => w.id === wmMode)?.label || "关闭";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page page-player", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-head", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => navigate(-1), children: [
@@ -63321,27 +63360,24 @@ function Player2() {
           )
         ] }) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-bar", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm btn-primary", onClick: () => artRef.current?._tvboxToggleFs?.(), children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "maximize", size: 13 }),
-            " 全屏"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm ${widescreen ? "btn-primary" : ""}`, onClick: () => setWidescreen((w) => !w), title: "展开/收起右侧选集栏", children: [
+          !window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm ${widescreen ? "btn-primary" : ""}`, onClick: () => setWidescreen((w) => !w), title: "展开/收起右侧选集栏", children: [
             widescreen ? "退出宽屏" : "剧场宽屏"
-          ] }),
+          ] }) : null,
+          !isLocal ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm ${wmMode !== "off" ? "btn-primary" : ""}`, onClick: cycleWm, title: "柔化或微裁边遮挡视频内嵌角标/跑马灯广告文字", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "shield", size: 13 }),
+            wmMode === "off" ? " 去水印遮罩" : ` 遮罩：${wmLabel}`
+          ] }) : null,
           !isLocal ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => skipAd(15), title: "快捷键 ] 跳过 15 秒，Shift+] 跳过 30 秒", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "skip", size: 13 }),
-            " 跳过广告 +15s"
+            " 跳过 +15s"
           ] }) : null,
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => void togglePip(), children: [
-            "画中画"
-          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => subInputRef.current?.click(), title: subName || "加载本地 .srt / .vtt 字幕", children: [
             subName ? "已载字幕" : "外挂字幕"
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: subInputRef, type: "file", accept: ".srt,.vtt,text/vtt", style: { display: "none" }, onChange: (e) => void onPickSubtitle(e) }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: () => void openExternal(), children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "external", size: 13 }),
-            " 外部播放器"
+            " 外部播放"
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm btn-ghost ${diagOpen ? "is-active" : ""}`, onClick: () => setDiagOpen((o) => !o), children: [
@@ -64599,224 +64635,162 @@ function Settings2() {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-head", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: "设置" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-sub", children: "配置源、播放与界面偏好" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-sub", children: "外观、播放偏好与订阅源" })
     ] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "settings-grid", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "配置源" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: "支持 TVBox 标准 JSON 与本项目的 tvbox-desktop/1 简洁格式" })
-        ] }),
+      settings ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "外观与界面" }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-row", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 180px" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "名称（可选）" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                className: "input",
-                value: name,
-                placeholder: "留空则用配置里的 name",
-                onChange: (e) => setName(e.target.value)
-              }
-            )
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "外观主题" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "input", value: settings.theme || "dark", onChange: (e) => void updateSettings({ theme: e.target.value }), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "dark", children: "暗夜影院（推荐）" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "light", children: "清新日间" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "system", children: "跟随系统" })
+            ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field grow", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "订阅地址 / 本地文件路径" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                className: "input",
-                value: url,
-                placeholder: "https://example.com/tvbox.json 或 D:\\config\\api.json",
-                onChange: (e) => setUrl(e.target.value),
-                onKeyDown: (e) => {
-                  if (e.key === "Enter") void add();
-                }
-              }
-            )
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 160px" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "界面密度" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "input", value: settings.density || "compact", onChange: (e) => void updateSettings({ density: e.target.value }), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "compact", children: "紧凑（推荐）" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "comfortable", children: "宽松" })
+            ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn", onClick: () => void pick(), children: "选择文件…" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-primary", disabled: adding, onClick: () => void add(), children: [
-            adding ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : "+",
-            " 添加"
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 240px" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "强调色" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", type: "color", style: { width: 40, padding: 2 }, value: settings.accent || "#FB7299", onChange: (e) => void updateSettings({ accent: e.target.value }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "accent-swatches", children: [
+                { c: "#FB7299", n: "樱花粉" },
+                { c: "#00AEEC", n: "晴空蓝" },
+                { c: "#8B5CF6", n: "极光紫" },
+                { c: "#10B981", n: "翡翠绿" },
+                { c: "#2563EB", n: "经典蓝" }
+              ].map((sw) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `accent-swatch${(settings.accent || "").toUpperCase() === sw.c ? " active" : ""}`, title: sw.n, style: { background: sw.c }, onClick: () => void updateSettings({ accent: sw.c }) }, sw.c)) })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 170px" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "隐藏解说短视频" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${settings.filterCommentary !== false ? "active" : ""}`, onClick: () => void updateSettings({ filterCommentary: settings.filterCommentary === false }), children: settings.filterCommentary !== false ? "已隐藏" : "全部显示" })
           ] })
-        ] }) }),
-        presets.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", style: { marginTop: 12 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel-body-pad", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginBottom: 8 }, children: "内置推荐订阅（默认不启用，点「添加」才会写进你的配置源）" }),
-          presets.map((preset) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "preset-row", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grow", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-title", children: preset.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-sub", children: preset.desc })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tag tag-outline", children: [
-              preset.siteCount,
-              " 个站点",
-              preset.liveCount ? ` · ${preset.liveCount} 个直播源` : ""
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                className: "btn btn-sm",
-                disabled: addingPreset === preset.id,
-                onClick: async () => {
-                  setAddingPreset(preset.id);
-                  await addPreset(preset.id);
-                  setAddingPreset("");
-                },
-                children: [
-                  addingPreset === preset.id ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "plus", size: 13 }),
-                  "添加"
-                ]
-              }
-            )
-          ] }, preset.id))
-        ] }) }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", style: { marginTop: 12 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list", children: [
+        ] }) })
+      ] }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx(PlaybackPrefSection, { settings, onPatch: updateSettings }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "订阅源与更新" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { to: "/sites", children: "管理具体站点 →" }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list", children: [
           sources.map((source) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              Switch,
-              {
-                checked: source.enabled,
-                onChange: (v) => void toggle(source, v),
-                title: "启用 / 停用该配置源"
-              }
-            ),
-            editing?.id === source.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field grow", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "input",
-                {
-                  className: "input",
-                  value: editing.name,
-                  placeholder: "名称",
-                  onChange: (e) => setEditing({ ...editing, name: e.target.value })
-                }
-              ) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field grow", style: { flex: 2 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "input",
-                {
-                  className: "input",
-                  value: editing.url,
-                  onChange: (e) => setEditing({ ...editing, url: e.target.value })
-                }
-              ) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { checked: source.enabled, onChange: (v) => void toggle(source, v), title: "启用 / 停用" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-main", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-title", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: source.name }),
+                source.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-danger", children: "同步异常" }) : null
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-sub", children: [
+                "站点 ",
+                source.siteCount,
+                " · 直播 ",
+                source.liveCount,
+                " · ",
+                relativeTime(source.lastSync)
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-actions", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", disabled: Boolean(syncing[source.id]), onClick: () => void syncSource(source.id), children: [
+              syncing[source.id] ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 13 }),
+              " 同步"
+            ] }) })
+          ] }, source.id)),
+          !sources.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty", style: { padding: 18 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty-desc", children: "尚未添加配置源，可点下方「一键导入在线精选源」或在高级设置中手动添加。" }) }) : null
+        ] }) }),
+        sources.some((s2) => s2.error) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "banner banner-warn", style: { marginTop: 10 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: "同步失败：" }),
+          sources.filter((s2) => s2.error).map((s2) => `${s2.name}（${s2.error}）`).join(" · ")
+        ] }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsx(UpdateAndBackupSection, { info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings, mode: "primary" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "settings-advanced", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "settings-advanced-summary", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "settings-advanced-title", children: "高级与开发者设置" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12 text-3", children: "自定义订阅源编辑 · 解析接口 · 网络代理 · 并发/超时/UA · 外部播放器 · WebDAV / 扫码推送" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "chevron-right", size: 16, className: "adv-chevron" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "settings-advanced-body", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", style: { marginTop: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "自定义订阅源管理" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: "支持 TVBox JSON 订阅或本地配置文件" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "form-row", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 160px" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "名称（可选）" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", value: name, placeholder: "留空自动识别", onChange: (e) => setName(e.target.value) })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field grow", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "订阅地址 / 本地文件路径" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", value: url, placeholder: "https://example.com/tvbox.json 或本地路径", onChange: (e) => setUrl(e.target.value), onKeyDown: (e) => {
+                  if (e.key === "Enter") void add();
+                } })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn", onClick: () => void pick(), children: "选择文件…" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-primary", disabled: adding, onClick: () => void add(), children: [
+                adding ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : "+",
+                " 添加"
+              ] })
+            ] }) }),
+            presets.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", style: { marginTop: 10 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel-body-pad", children: presets.map((preset) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "preset-row", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grow", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-title", children: preset.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-sub", children: preset.desc })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", disabled: addingPreset === preset.id, onClick: async () => {
+                setAddingPreset(preset.id);
+                await addPreset(preset.id);
+                setAddingPreset("");
+              }, children: [
+                addingPreset === preset.id ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "plus", size: 13 }),
+                "添加内置源"
+              ] })
+            ] }, preset.id)) }) }) : null,
+            sources.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "panel", style: { marginTop: 10 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list", children: sources.map((source) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row", children: editing?.id === source.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field grow", children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", value: editing.name, placeholder: "名称", onChange: (e) => setEditing({ ...editing, name: e.target.value }) }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field grow", style: { flex: 2 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "input", value: editing.url, onChange: (e) => setEditing({ ...editing, url: e.target.value }) }) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", onClick: () => void saveEdit(), children: "保存" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => setEditing(null), children: "取消" })
             ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-main", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-title", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: source.name }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-outline", children: source.kind === "url" ? "订阅" : "本地" }),
-                  source.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-danger", children: "异常" }) : null
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-outline", children: source.kind === "url" ? "订阅" : "本地" })
                 ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-sub truncate", title: source.url, children: source.url })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "list-row-sub truncate mono", title: source.url, children: source.url })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "fs-12 text-3 nowrap", children: [
-                "站点 ",
-                source.siteCount,
-                " · 直播 ",
-                source.liveCount,
-                " · 解析 ",
-                source.parseCount
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fs-12 text-3 nowrap", children: relativeTime(source.lastSync) }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "list-row-actions", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                  "button",
-                  {
-                    type: "button",
-                    className: "btn btn-sm",
-                    disabled: Boolean(syncing[source.id]),
-                    onClick: () => void syncSource(source.id),
-                    children: [
-                      syncing[source.id] ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 13 }),
-                      " 同步"
-                    ]
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    className: "btn btn-sm",
-                    onClick: () => setEditing({ id: source.id, name: source.name, url: source.url }),
-                    children: "编辑"
-                  }
-                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => setEditing({ id: source.id, name: source.name, url: source.url }), children: "编辑" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-danger", onClick: () => void remove2(source), children: "删除" })
               ] })
-            ] })
-          ] }, source.id)),
-          !sources.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty", style: { padding: 24 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty-desc", children: "还没有配置源，用上面的表单添加一个吧。" }) }) : null
-        ] }) }),
-        sources.some((s2) => s2.error) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "banner banner-warn", style: { marginTop: 12 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: "同步失败详情：" }),
-          sources.filter((s2) => s2.error).map((s2) => `${s2.name}：${s2.error}`).join("　|　")
-        ] }) : null
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ParseSettingsSection, {}),
-      settings && !window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProxySettingsSection, { settings, onPatch: updateSettings }) : null,
-      settings ? /* @__PURE__ */ jsxRuntimeExports.jsx(GeneralSettings, { settings, onPatch: updateSettings }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "配置格式" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: "完整规范见项目根目录「功能框架.txt」第 5 章" })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "code-block", children: JSON_SAMPLE }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fs-12 text-3", style: { marginTop: 10, lineHeight: 1.8 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              "· ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: "A 方言" }),
-              "：与安卓版 TVBox 相同的 ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mono", children: "sites / lives / parses" }),
-              " 结构， 可直接导入现成订阅。"
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              "· ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: "B 方言" }),
-              "：加上 ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mono", children: '"format": "tvbox-desktop/1"' }),
-              "， 站点可以只写 ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mono", children: '"type": "cms"' }),
-              " 或 ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mono", children: '"html"' }),
-              "， 其余字段自动归一化。"
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              "· 桌面端无法运行 Java jar / dex 形式的 spider，",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mono", children: "type=0" }),
-              " 的站点会被标记「需 Spider」并跳过。"
-            ] })
-          ] })
+            ] }) }, source.id)) }) }) : null
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ParseSettingsSection, {}),
+          settings && !window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProxySettingsSection, { settings, onPatch: updateSettings }) : null,
+          settings ? /* @__PURE__ */ jsxRuntimeExports.jsx(GeneralSettings, { settings, onPatch: updateSettings }) : null,
+          /* @__PURE__ */ jsxRuntimeExports.jsx(UpdateAndBackupSection, { info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings, mode: "advanced" })
         ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(PlaybackPrefSection, { settings, onPatch: updateSettings }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(UpdateAndBackupSection, { info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section-head", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "关于" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { to: "/sites", children: "查看影视源 →" }) })
-        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "关于" }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "版本" }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv-value mono", children: [
               "v",
-              info2?.version ?? "—"
+              info2?.version ?? "—",
+              info2?.buildId ? ` (${info2.buildId})` : ""
             ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "运行环境" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-value mono", children: window.api?.isAndroid ? "Android WebView · 本地解析加速服务" : `Electron ${info2?.electron ?? "—"} · Chromium ${info2?.chrome ?? "—"} · Node ${info2?.node ?? "—"}` })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "数据目录" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-value mono truncate", title: info2?.userData, children: info2?.userData ?? "—" })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "开源组件" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-value", children: "Electron · React · ArtPlayer · hls.js · cheerio" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "kv test-mode-row", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "kv-key", children: "测试模式" }),
@@ -64846,7 +64820,7 @@ function Settings2() {
             ] })
           ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "banner banner-info", style: { marginTop: 12 }, children: "本软件是纯粹的空壳播放器，不内置、不提供、不分发任何影视内容。请自行添加合法的配置源。" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "banner banner-info", style: { marginTop: 12 }, children: "本软件为纯空壳播放器，不内置、不提供、不分发任何影视内容。" })
       ] })
     ] })
   ] });
@@ -64901,13 +64875,17 @@ function PlaybackPrefSection({ settings, onPatch }) {
             writeLs(TVBOX_ENHANCE_KEY, e.target.value);
             void onPatch({ defaultEnhance: e.target.value });
           }, children: ENHANCE_PRESETS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.label }, p.id)) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "field", style: { flex: "0 0 165px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "默认水印遮罩" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: "input", value: settings.watermarkMask || "off", onChange: (e) => void onPatch({ watermarkMask: e.target.value }), children: WM_PRESETS.map((w) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: w.id, children: w.label }, w.id)) })
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "field-hint", style: { marginTop: 8 }, children: "电脑端播放快捷键：空格 暂停/继续 · ←/→ 快退/快进 10 秒 · ] 跳过广告 15 秒（Shift+] 30 秒）· ↑/↓ 音量 · F 全屏 · Esc 退出全屏" })
     ] })
   ] });
 }
-function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings }) {
+function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, syncSource, settings, updateSettings, mode = "all" }) {
   const [checking, setChecking] = reactExports.useState(false);
   const [updateInfo, setUpdateInfo] = reactExports.useState(null);
   const [installingUpd, setInstallingUpd] = reactExports.useState(false);
@@ -65144,17 +65122,13 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
       e.target.value = "";
     }
   };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "更新、在线源与备份" }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
+  if (mode === "primary") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", style: { marginTop: 10 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: checking, onClick: () => void checkUpdate(), children: checking ? "检查中…" : "检查更新" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip ${settings?.autoCheckUpdate !== false ? "active" : ""}`, onClick: () => void updateSettings({ autoCheckUpdate: settings?.autoCheckUpdate === false }), children: settings?.autoCheckUpdate !== false ? "启动自动检查：开" : "启动自动检查：关" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void window.api.openExternal(OFFICIAL_RELEASE_URL), children: "打开下载页" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: importingSrc, onClick: () => void importOfficialSources(), children: importingSrc ? "导入同步中…" : "一键导入在线精选源" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void exportBackup(), children: "导出备份" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => importRef.current?.click(), children: "导入备份" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: importRef, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: (e) => void importBackup(e) })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", disabled: importingSrc, onClick: () => void importOfficialSources(), children: importingSrc ? "同步中…" : "一键导入在线精选源" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", onClick: () => void window.api.openExternal(OFFICIAL_RELEASE_URL), children: "下载页" })
       ] }),
       updateInfo ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `banner ${updateInfo.hasNew ? "banner-success" : "banner-info"}`, style: { marginTop: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -65163,7 +65137,17 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
           updProg ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fs-12", style: { marginTop: 4 }, children: updProg }) : null
         ] }),
         updateInfo.hasNew ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: installingUpd, onClick: () => void installUpdate(updateInfo), children: installingUpd ? "下载更新中…" : window.api?.isAndroid ? "下载更新 APK" : "一键下载并更新" }) : null
-      ] }) : null,
+      ] }) : null
+    ] });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "section", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-head", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-title", children: "备份、云同步与电视扫码推送" }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "panel", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => void exportBackup(), children: "导出备份" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: () => importRef.current?.click(), children: "导入备份" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: importRef, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: (e) => void importBackup(e) })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "qr-push-box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `btn btn-sm ${qrUrl ? "btn-danger" : ""}`, onClick: () => void toggleQrPush(), children: qrUrl ? "关闭手机扫码推送" : "手机扫码搜片 / 推源" }),

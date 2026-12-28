@@ -5031,3 +5031,298 @@ body.tv-mode .local-file-card.tv-focused {
   gap: 8px;
   margin-bottom: 14px;
 }
+
+/* ==========================================================================
+   v1.2.1 精细打磨：无边框暗色标题栏 + 去AI味侧栏 + 手机端全面适配 + 水印遮罩
+   ========================================================================== */
+
+/* 1. Windows 原生无边框标题栏融合（消除顶部白条） */
+:root[data-platform='desktop'] {
+  --topbar-h: 48px;
+}
+
+:root[data-platform='desktop'] .sidebar-brand,
+:root[data-platform='desktop'] .topbar {
+  -webkit-app-region: drag;
+}
+
+:root[data-platform='desktop'] .topbar {
+  padding-right: 146px;
+}
+
+:root[data-platform='desktop'] .topbar button,
+:root[data-platform='desktop'] .topbar a,
+:root[data-platform='desktop'] .topbar input,
+:root[data-platform='desktop'] .topbar .search-box,
+:root[data-platform='desktop'] .sidebar-brand button {
+  -webkit-app-region: no-drag;
+}
+
+/* 2. 去 AI 味克制侧栏（扁平极简标志 + 左侧细指示条 + 干净留白） */
+.sidebar {
+  width: 184px;
+}
+
+.sidebar-brand {
+  gap: 9px;
+  padding: 0 16px;
+}
+
+.sidebar-logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.sidebar-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-nav {
+  padding: 10px 8px;
+  gap: 3px;
+}
+
+.nav-item {
+  position: relative;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.nav-item:hover {
+  background: rgba(128, 134, 148, 0.1);
+  color: var(--text);
+}
+
+.nav-item.active {
+  background: rgba(128, 134, 148, 0.14);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.nav-item.active .nav-icon {
+  color: var(--accent);
+}
+
+.nav-item .nav-count {
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  padding: 0 4px;
+}
+
+.nav-item.active .nav-count {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.sidebar-foot {
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* 3. 视频内嵌角标 / 跑马灯柔和去水印遮罩 */
+.tvbox-wm-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  overflow: hidden;
+}
+
+.tvbox-wm-patch {
+  position: absolute;
+  display: none;
+  backdrop-filter: blur(20px) brightness(0.92) saturate(1.05);
+  -webkit-backdrop-filter: blur(20px) brightness(0.92) saturate(1.05);
+  background: rgba(14, 16, 22, 0.18);
+}
+
+.tvbox-wm-patch.wm-br {
+  right: 0;
+  bottom: 0;
+  width: 34%;
+  height: 25%;
+  -webkit-mask-image: radial-gradient(ellipse 96% 96% at 88% 88%, #000 56%, transparent 100%);
+  mask-image: radial-gradient(ellipse 96% 96% at 88% 88%, #000 56%, transparent 100%);
+}
+
+.tvbox-wm-patch.wm-tr {
+  right: 0;
+  top: 0;
+  width: 30%;
+  height: 18%;
+  -webkit-mask-image: radial-gradient(ellipse 95% 95% at 88% 12%, #000 54%, transparent 100%);
+  mask-image: radial-gradient(ellipse 95% 95% at 88% 12%, #000 54%, transparent 100%);
+}
+
+.tvbox-wm-patch.wm-top {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 11%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+}
+
+.tvbox-wm-layer[data-mode='br'] .wm-br,
+.tvbox-wm-layer[data-mode='br_top'] .wm-br,
+.tvbox-wm-layer[data-mode='tr'] .wm-tr,
+.tvbox-wm-layer[data-mode='top'] .wm-top,
+.tvbox-wm-layer[data-mode='br_top'] .wm-top {
+  display: block;
+}
+
+.tvbox-res-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* 4. 折叠式「高级与开发者设置」抽屉 */
+.settings-advanced {
+  margin-top: var(--gap-l);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--surface-card, var(--bg));
+  overflow: hidden;
+}
+
+.settings-advanced-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background var(--dur) var(--ease);
+}
+
+.settings-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-advanced-summary:hover {
+  background: rgba(128, 134, 148, 0.08);
+}
+
+.settings-advanced-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-advanced .adv-chevron {
+  color: var(--text-3);
+  transition: transform 180ms var(--ease);
+  flex-shrink: 0;
+}
+
+.settings-advanced[open] .adv-chevron {
+  transform: rotate(90deg);
+}
+
+.settings-advanced-body {
+  padding: 6px 16px 18px;
+  border-top: 1px solid var(--border);
+}
+
+/* 5. 手机端（竖屏 + 横屏全屏）全面 UI 适配修复 */
+@media (max-width: 768px) {
+  :root[data-theme='dark'] .sidebar,
+  :root[data-theme='dark'] .sidebar.collapsed {
+    background: rgba(18, 21, 28, 0.96) !important;
+    border-top-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.45);
+  }
+  .nav-item.active {
+    background: transparent;
+    color: var(--accent);
+  }
+  .nav-item.active::before {
+    display: none;
+  }
+  .player-stage {
+    position: relative;
+    top: 0;
+    z-index: 1;
+  }
+  .detail-hero-ambient {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .settings-advanced-summary {
+    padding: 12px 14px;
+  }
+  .settings-advanced-body {
+    padding: 6px 10px 14px;
+  }
+}
+
+/* 手机横屏全屏 / 触控窄屏播放器控制栏防溢出、防重叠、安全区留白 */
+:root[data-platform='android'] .tvbox-ep-label,
+:root[data-platform='android'] .tvbox-in-vol {
+  display: none !important;
+}
+
+@media (max-width: 960px) and (max-height: 540px), (pointer: coarse) and (max-width: 960px) {
+  .tvbox-ep-label,
+  .tvbox-in-vol,
+  .tvbox-in-vol-gain {
+    display: none !important;
+  }
+  .art-video-player .art-bottom {
+    padding-left: max(14px, env(safe-area-inset-left, 0px)) !important;
+    padding-right: max(14px, env(safe-area-inset-right, 0px)) !important;
+    padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .art-video-player .art-bottom .art-controls {
+    gap: 2px;
+  }
+  .art-video-player .art-bottom .art-controls .art-control {
+    padding: 0 6px !important;
+    font-size: 12px !important;
+  }
+  .art-video-player .art-bottom .art-controls .art-control-time {
+    font-size: 11.5px !important;
+    white-space: nowrap;
+  }
+}
+
+:root[data-platform='android'] .art-video-player .art-bottom {
+  padding-left: max(14px, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(14px, env(safe-area-inset-right, 0px)) !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+}
+
+:root[data-platform='android'] .art-video-player .art-bottom .art-controls .art-control {
+  padding: 0 6px !important;
+  font-size: 12px !important;
+}

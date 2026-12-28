@@ -50,7 +50,8 @@ assert(main.includes('checkForUpdate'), 'missing checkForUpdate');
 assert(main.includes('downloadAndInstallUpdate'), 'missing downloadAndInstallUpdate');
 assert(main.includes('probeStreamQuality'), 'missing probeStreamQuality');
 assert(main.includes('adFilterLevel: "balanced"'), 'missing adFilterLevel default');
-assert(main.includes('theme: "dark"'), 'missing theme default');
+assert(main.includes('titleBarOverlay'), 'missing native Windows frameless titleBarOverlay');
+assert(main.includes('watermarkMask: "off"'), 'missing watermarkMask default');
 assert(main.includes('idleTimeoutMs'), 'missing idleTimeoutMs in chromiumRequestOnce/updater');
 assert(main.includes('PORTABLE_EXECUTABLE_DIR') && main.includes('TVBox Desktop Data'), 'missing safe userData separation for NSIS upgrades');
 assert(!ren.includes('window.confirm('), 'native window.confirm causes Electron Windows focus-lock bug');
@@ -63,9 +64,14 @@ assert(ren.includes('player-diag-drawer'), 'missing collapsible player diag draw
 assert(ren.includes('detail-hero-ambient'), 'missing ambient detail hero');
 assert(ren.includes('tvbox:ad-filtered'), 'missing runtime ad filter event');
 assert(ren.includes('HIGH_QUALITY_SITES'), 'missing quality-aware source scoring');
+assert(ren.includes('WM_PRESETS') && ren.includes('tvbox-wm-layer'), 'missing watermark blur mask');
+assert(ren.includes('settings-advanced'), 'missing collapsible advanced settings');
+assert(!ren.includes('点击切换画质增强'), 'duplicate enhance selector on resolution badge must stay removed');
+assert(!ren.includes('tvbox-in-vol-gain'), 'duplicate volume gain select on bar must stay removed');
 const css = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/index-Bif4ebnn.css'), 'utf8');
 assert(css.includes(":root[data-theme='dark']"), 'missing dark theme tokens');
 assert(css.includes('.player-layout.is-wide'), 'missing theater widescreen layout');
+assert(css.includes('.tvbox-wm-patch.wm-br'), 'missing watermark blur patch CSS');
 assert(ren.includes('entering') || ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
 
 // 4. Verify Android hardening

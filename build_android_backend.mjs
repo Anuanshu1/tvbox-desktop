@@ -608,19 +608,6 @@ html = html.replace(
 );
 fs.writeFileSync(htmlPath, html, 'utf8');
 
-// Hide desktop-only 手机版 window resize button on real Android APK
-const bundlePath = path.join(OUT_WEB, 'assets', 'index-gjyGiPB_.js');
-let bundle = fs.readFileSync(bundlePath, 'utf8');
-bundle = bundle.replace(
-  '/* @__PURE__ */ jsxRuntimeExports.jsxs(\n      "button",\n      {\n        type: "button",\n        className: `btn btn-sm ${isMobileWin ? "btn-primary" : "btn-ghost"}`,',
-  '!window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsxs(\n      "button",\n      {\n        type: "button",\n        className: `btn btn-sm ${isMobileWin ? "btn-primary" : "btn-ghost"}`,'
-);
-bundle = bundle.replace(
-  '/* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: isMobileWin ? " 桌面版" : " 手机版" })\n        ]\n      }\n    ),',
-  '/* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-xs", children: isMobileWin ? " 桌面版" : " 手机版" })\n        ]\n      }\n    ) : null,'
-);
-fs.writeFileSync(bundlePath, bundle, 'utf8');
-
 // Bundle android_entry.mjs with esbuild resolving cheerio/iconv-lite/buffer cleanly
 const esbuildMod = await import(pathToFileURL(path.join(TOOLS_DIR, 'node_modules', 'esbuild', 'lib', 'main.js')).href);
 await esbuildMod.build({

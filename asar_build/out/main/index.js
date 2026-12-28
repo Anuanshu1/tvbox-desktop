@@ -614,6 +614,7 @@ const DEFAULT_SETTINGS = {
   filterCommentary: true,
   filterAds: true,
   adFilterLevel: "balanced",
+  watermarkMask: "off",
   autoBestQuality: true,
   defaultEnhance: "clear",
   theme: "dark",
@@ -5354,13 +5355,28 @@ function redirectUserData() {
 redirectUserData();
 let mainWindow = null;
 let lastDesktopBounds = { width: 1440, height: 900 };
+function applyWindowThemeOverlay(win, themePref) {
+  if (!win || win.isDestroyed()) return;
+  const isLight = themePref === "light" || (themePref === "system" && !electron.nativeTheme.shouldUseDarkColors);
+  const bg = isLight ? "#ffffff" : "#0f1117";
+  const barBg = isLight ? "#ffffff" : "#12151c";
+  const sym = isLight ? "#18191c" : "#cbd5e1";
+  try {
+    win.setBackgroundColor(bg);
+    if (typeof win.setTitleBarOverlay === "function") {
+      win.setTitleBarOverlay({ color: barBg, symbolColor: sym, height: 48 });
+    }
+  } catch {
+  }
+}
 async function createWindow() {
   const curSet = await getSettings();
   const saved = curSet.window;
   const initW = saved.width || DEFAULT_SETTINGS.window.width;
   const initH = saved.height || DEFAULT_SETTINGS.window.height;
   if (initW > 768) lastDesktopBounds = { width: initW, height: initH };
-  const isLightTheme = curSet.theme === "light";
+  const isLightTheme = curSet.theme === "light" || (curSet.theme === "system" && !electron.nativeTheme.shouldUseDarkColors);
+  const isWin = process.platform === "win32";
   mainWindow = new electron.BrowserWindow({
     width: initW,
     height: initH,
@@ -5369,6 +5385,14 @@ async function createWindow() {
     show: false,
     backgroundColor: isLightTheme ? "#ffffff" : "#0f1117",
     autoHideMenuBar: true,
+    ...isWin ? {
+      titleBarStyle: "hidden",
+      titleBarOverlay: {
+        color: isLightTheme ? "#ffffff" : "#12151c",
+        symbolColor: isLightTheme ? "#18191c" : "#cbd5e1",
+        height: 48
+      }
+    } : {},
     webPreferences: {
       preload: node_path.join(__dirname, "../preload/index.js"),
       sandbox: false,
@@ -5646,6 +5670,9 @@ function registerIpc() {
     if (patch && "testMode" in patch) {
       clearCategoryCache();
       clearHomeCache();
+    }
+    if (patch && "theme" in patch) {
+      applyWindowThemeOverlay(mainWindow, next.theme);
     }
     return next;
   });

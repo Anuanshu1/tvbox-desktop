@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private volatile boolean isLandscapeFs = false;
     private volatile boolean tvMode = false;
     private volatile boolean textInputMode = false;
+    private volatile boolean darkTheme = true;
     private long lastBackMs = 0L;
 
     private boolean isTvDevice() {
@@ -70,9 +71,10 @@ public class MainActivity extends Activity {
         tvMode = isTvDevice();
 
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.WHITE);
+        rootLayout.setBackgroundColor(Color.parseColor("#0F1117"));
         rootLayout.setFitsSystemWindows(!tvMode);
         setContentView(rootLayout);
+        applySystemBarColors();
 
         if (tvMode) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -97,7 +99,7 @@ public class MainActivity extends Activity {
         }
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.WHITE);
+        webView.setBackgroundColor(Color.parseColor("#0F1117"));
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
@@ -202,10 +204,38 @@ public class MainActivity extends Activity {
         webView.loadUrl("http://127.0.0.1:" + serverPort + "/index.html");
     }
 
+    private void applySystemBarColors() {
+        int bg = darkTheme ? Color.parseColor("#0F1117") : Color.WHITE;
+        int bar = darkTheme ? Color.parseColor("#12151C") : Color.WHITE;
+        if (rootLayout != null && !isLandscapeFs) {
+            rootLayout.setBackgroundColor(bg);
+        }
+        if (webView != null) {
+            webView.setBackgroundColor(bg);
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                getWindow().setStatusBarColor(isLandscapeFs ? Color.BLACK : bar);
+                getWindow().setNavigationBarColor(isLandscapeFs ? Color.BLACK : bar);
+            }
+        } catch (Throwable ignored) {}
+        if (!isLandscapeFs && !tvMode) {
+            hideSystemBars(false);
+        }
+    }
+
     private void applyFullscreenState(boolean fullscreen) {
         isLandscapeFs = fullscreen;
         rootLayout.setFitsSystemWindows(!fullscreen && !tvMode);
-        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : Color.WHITE);
+        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : (darkTheme ? Color.parseColor("#0F1117") : Color.WHITE));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = fullscreen
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            getWindow().setAttributes(lp);
+        }
         if (fullscreen || tvMode) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -214,6 +244,7 @@ public class MainActivity extends Activity {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
         hideSystemBars(fullscreen || tvMode);
+        applySystemBarColors();
     }
 
     private void hideSystemBars(boolean hide) {
@@ -228,7 +259,7 @@ public class MainActivity extends Activity {
             );
         } else {
             int flags = View.SYSTEM_UI_FLAG_VISIBLE;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!darkTheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             }
             decor.setSystemUiVisibility(flags);
@@ -418,6 +449,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setFullscreen(final boolean fullscreen) {
             runOnUiThread(() -> applyFullscreenState(fullscreen));
+        }
+
+        @JavascriptInterface
+        public void setThemeMode(final boolean dark) {
+            runOnUiThread(() -> {
+                darkTheme = dark;
+                applySystemBarColors();
+            });
         }
 
         @JavascriptInterface

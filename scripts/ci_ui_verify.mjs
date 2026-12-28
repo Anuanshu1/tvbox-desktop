@@ -196,6 +196,7 @@ async function run() {
 
     const viewports = [
       { label: 'mobile', width: 360, height: 760, mobile: true },
+      { label: 'mobile-land', width: 800, height: 360, mobile: true },
       { label: 'tv', width: 1280, height: 720, mobile: false }
     ];
     const routes = ['#/', '#/?tab=browse', '#/?tab=live', '#/local', '#/library', '#/sites', '#/settings'];
@@ -210,16 +211,23 @@ async function run() {
       for (const hash of routes) {
         await ev(`location.hash = ${JSON.stringify(hash)}`);
         await new Promise((r) => setTimeout(r, 450));
-        const info = await ev(`({
-          iw: window.innerWidth,
-          sw: document.documentElement.scrollWidth,
-          theme: document.documentElement.dataset.theme || '',
-          hasText: (document.body.innerText || '').trim().length > 0,
-          hasHiddenCat: /理论片|伦理片/.test(document.body.innerText || ''),
-          hasTestBtn: location.hash === '#/settings' ? (document.body.innerText || '').includes('测试模式') : true,
-          hasQrBtn: location.hash === '#/settings' ? (document.body.innerText || '').includes('手机扫码搜片') : true,
-          hasDavBtn: location.hash === '#/settings' ? (document.body.innerText || '').includes('WebDAV') : true
-        })`);
+        const info = await ev(`(() => {
+          const isSet = location.hash === '#/settings';
+          const adv = document.querySelector('details.settings-advanced');
+          const txt = document.body.innerText || '';
+          const fullTxt = document.body.textContent || '';
+          return {
+            iw: window.innerWidth,
+            sw: document.documentElement.scrollWidth,
+            theme: document.documentElement.dataset.theme || '',
+            hasText: txt.trim().length > 0,
+            hasHiddenCat: /理论片|伦理片/.test(txt),
+            hasTestBtn: isSet ? txt.includes('测试模式') : true,
+            hasAdvCollapsed: isSet ? Boolean(adv && !adv.open) : true,
+            hasQrBtn: isSet ? fullTxt.includes('手机扫码搜片') : true,
+            hasDavBtn: isSet ? fullTxt.includes('WebDAV') : true
+          };
+        })()`);
         const overflow = info.sw > info.iw + 2;
         results.push({ vp: vp.label, hash, ...info, overflow });
       }
@@ -236,7 +244,7 @@ async function run() {
   const badOverflow = results.filter((x) => x.overflow);
   const badBlank = results.filter((x) => !x.hasText);
   const badLeak = results.filter((x) => x.hasHiddenCat);
-  const badSettings = results.filter((x) => !x.hasTestBtn || !x.hasQrBtn || !x.hasDavBtn);
+  const badSettings = results.filter((x) => !x.hasTestBtn || !x.hasQrBtn || !x.hasDavBtn || !x.hasAdvCollapsed);
 
   if (errors.length || badOverflow.length || badBlank.length || badLeak.length || badSettings.length) {
     console.error('UI_VERIFY_FAILED', { errors, badOverflow, badBlank, badLeak, badSettings });
