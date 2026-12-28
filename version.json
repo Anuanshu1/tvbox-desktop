@@ -1,9 +1,9 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "buildId": "",
   "buildTime": "",
-  "notes": "修复 Android 5G IPv6 / TUN VPN 环境下全部站点搜索 0 响应的 DNS 误判 Bug，修复暗夜模式白块骨架屏、手机底栏角标重叠、顶部搜索标签裁切与搜索站点筛选改为单行横滑",
-  "apkAssetName": "TVBox-v1.2.2.apk",
+  "notes": "修复手机竖屏/横屏全屏播放器右侧全屏键被挤压不可见的问题、恢复手机端播放器下方「横屏全屏」快捷按钮、优化手机端播放页标题换行防挤压",
+  "apkAssetName": "TVBox-v1.2.3.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

@@ -63360,6 +63360,10 @@ function Player2() {
           )
         ] }) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "player-bar", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm btn-primary mobile-fs-btn", onClick: () => artRef.current?._tvboxToggleFs?.(), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "maximize", size: 13 }),
+            " 横屏全屏"
+          ] }),
           !window.api?.isAndroid ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `btn btn-sm ${widescreen ? "btn-primary" : ""}`, onClick: () => setWidescreen((w) => !w), title: "展开/收起右侧选集栏", children: [
             widescreen ? "退出宽屏" : "剧场宽屏"
           ] }) : null,

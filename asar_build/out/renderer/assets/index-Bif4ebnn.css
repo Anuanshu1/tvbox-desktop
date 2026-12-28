@@ -3144,8 +3144,8 @@ body.tvbox-fs .live-stage {
 .art-video-player.art-fullscreen-web {
   position: fixed !important;
   inset: 0 !important;
-  width: 100vw !important;
-  height: 100dvh !important;
+  width: 100% !important;
+  height: 100% !important;
   z-index: 9999 !important;
   border-radius: 0 !important;
 }
@@ -5360,4 +5360,89 @@ body.tv-mode .local-file-card.tv-focused {
   .search-site-chips .chip {
     flex-shrink: 0;
   }
+}
+
+/* 7. 手机端播放器全屏键防溢出（竖屏 + 横屏全屏）& 播放页标题防挤压 */
+.mobile-fs-btn {
+  display: none;
+}
+
+:root[data-platform='android'] .mobile-fs-btn {
+  display: inline-flex;
+}
+
+@media (max-width: 768px) {
+  .mobile-fs-btn {
+    display: inline-flex;
+  }
+  .detail-head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .detail-title-inline {
+    flex: 1 1 140px;
+    min-width: 0;
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.art-video-player .art-bottom {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.art-video-player .art-bottom .art-controls {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.art-video-player .art-bottom .art-controls-left {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  overflow: hidden;
+}
+
+.art-video-player .art-bottom .art-controls-right {
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+}
+
+/* 手机竖屏小窗播放时隐藏冗余控件，确保右侧倍速/设置/全屏键 100% 完整可见 */
+@media (max-width: 600px) {
+  body:not(.tvbox-fs) .art-video-player .art-control-tvbox-prev,
+  body:not(.tvbox-fs) .art-video-player .art-control-tvbox-next,
+  body:not(.tvbox-fs) .art-video-player .art-control-tvbox-quality {
+    display: none !important;
+  }
+  .art-video-player .art-bottom {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+  .art-video-player .art-bottom .art-controls .art-control {
+    min-width: 28px !important;
+    padding: 0 4px !important;
+    margin: 0 !important;
+    font-size: 12px !important;
+  }
+  .art-video-player .art-bottom .art-controls .art-control-time {
+    font-size: 11px !important;
+    padding: 0 4px !important;
+    white-space: nowrap;
+  }
+}
+
+/* 手机横屏全屏安全区留白，防止圆角/挖孔屏裁切最右侧全屏键 */
+body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
+:root[data-platform='android'] body.tvbox-fs .art-video-player .art-bottom {
+  padding-left: max(20px, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(20px, env(safe-area-inset-right, 0px)) !important;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)) !important;
 }
