@@ -5326,3 +5326,38 @@ body.tv-mode .local-file-card.tv-focused {
   padding: 0 6px !important;
   font-size: 12px !important;
 }
+
+/* 6. 暗夜骨架屏 + 手机端底栏角标防重叠 + 搜索页单行横滑站点条 + 顶部 Tab 防裁切 */
+:root[data-theme='dark'] .skeleton {
+  background: linear-gradient(90deg, #1a1f2b 25%, #252c3d 37%, #1a1f2b 63%);
+  background-size: 400% 100%;
+}
+
+@media (max-width: 768px) {
+  .sidebar .nav-count {
+    display: none !important;
+  }
+  .bili-channel-bar {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .bili-tab {
+    height: 29px;
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .search-site-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .search-site-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .search-site-chips .chip {
+    flex-shrink: 0;
+  }
+}

@@ -1,9 +1,9 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "buildId": "",
   "buildTime": "",
-  "notes": "修复手机横屏播放器控制栏重叠裁切与暗夜底栏适配、新增视频角标/跑马灯柔化遮罩与字幕广告过滤、精简折叠高级设置、重设计克制侧栏并消除 Windows 顶部白条、清理播放器全部重复控件",
-  "apkAssetName": "TVBox-v1.2.1.apk",
+  "notes": "修复 Android 5G IPv6 / TUN VPN 环境下全部站点搜索 0 响应的 DNS 误判 Bug，修复暗夜模式白块骨架屏、手机底栏角标重叠、顶部搜索标签裁切与搜索站点筛选改为单行横滑",
+  "apkAssetName": "TVBox-v1.2.2.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

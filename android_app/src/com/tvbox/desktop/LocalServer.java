@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -58,7 +59,6 @@ import javax.net.ssl.SSLSocketFactory;
 public class LocalServer {
     static {
         try {
-            System.setProperty("java.net.preferIPv4Stack", "true");
             System.setProperty("http.keepAlive", "false");
             System.setProperty("http.maxConnections", "0");
         } catch (Throwable ignored) {}
@@ -1037,9 +1037,9 @@ public class LocalServer {
         }
     }
 
-    private static boolean isBogusIpv4(String ip) {
-        if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return true;
-        return ip.startsWith("127.") || ip.startsWith("0.") || ip.startsWith("198.18.") || ip.startsWith("198.19.")
+    private static boolean isGfwPoisonedIpv4(String ip) {
+        if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return false;
+        return ip.startsWith("127.") || ip.startsWith("0.")
                 || ip.startsWith("108.160.") || ip.startsWith("202.160.")
                 || ip.startsWith("157.240.") || ip.startsWith("199.59.") || ip.startsWith("173.252.")
                 || ip.startsWith("173.208.") || ip.startsWith("185.45.6.") || ip.startsWith("31.13.")
@@ -1047,6 +1047,11 @@ public class LocalServer {
                 || ip.startsWith("199.16.") || ip.startsWith("59.24.3.") || ip.startsWith("243.185.")
                 || ip.startsWith("93.46.8.") || ip.startsWith("37.61.54.") || ip.startsWith("159.106.121.")
                 || ip.startsWith("46.82.174.") || ip.startsWith("78.16.49.") || ip.startsWith("8.7.198.");
+    }
+
+    private static boolean isBogusIpv4(String ip) {
+        if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return true;
+        return ip.startsWith("198.18.") || ip.startsWith("198.19.") || isGfwPoisonedIpv4(ip);
     }
 
     private static boolean hasActiveSystemProxy(URL u) {
@@ -1069,14 +1074,19 @@ public class LocalServer {
         try {
             InetAddress[] addrs = InetAddress.getAllByName(host);
             if (addrs == null || addrs.length == 0) return false;
-            boolean hasGood = false;
+            boolean hasClean = false;
             boolean hasPoison = false;
             for (InetAddress a : addrs) {
-                String ha = a.getHostAddress();
-                if (isBogusIpv4(ha)) hasPoison = true;
-                else hasGood = true;
+                if (a instanceof Inet4Address) {
+                    String ha = a.getHostAddress();
+                    if (isGfwPoisonedIpv4(ha)) hasPoison = true;
+                    else hasClean = true;
+                } else {
+                    // Valid IPv6 on 5G dual-stack networks must never be flagged as poisoned IPv4
+                    hasClean = true;
+                }
             }
-            return hasPoison || !hasGood;
+            return hasPoison && !hasClean;
         } catch (Throwable ignored) {
             return false;
         }

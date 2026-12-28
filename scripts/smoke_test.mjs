@@ -72,6 +72,7 @@ const css = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/inde
 assert(css.includes(":root[data-theme='dark']"), 'missing dark theme tokens');
 assert(css.includes('.player-layout.is-wide'), 'missing theater widescreen layout');
 assert(css.includes('.tvbox-wm-patch.wm-br'), 'missing watermark blur patch CSS');
+assert(css.includes(":root[data-theme='dark'] .skeleton"), 'missing dark mode skeleton CSS');
 assert(ren.includes('entering') || ren.includes('进入测试模式') || ren.includes('退出测试模式'), 'missing testMode toggle');
 
 // 4. Verify Android hardening
@@ -79,6 +80,8 @@ const java = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desktop/
 assert(java.includes('streamStats.remove(sid)'), 'missing streamStats cleanup');
 assert(java.includes('guessVideoMimeType(nameParam'), 'missing nameParam MIME fix');
 assert(!java.includes('Access-Control-Allow-Origin: *'), 'wildcard CORS should be removed');
+assert(java.includes('instanceof Inet4Address'), 'Android DNS check must not flag 5G IPv6 as poisoned IPv4');
+assert(!java.includes('java.net.preferIPv4Stack'), 'preferIPv4Stack breaks 5G/IPv6 Android networks');
 const manifest = fs.readFileSync(path.join(ROOT, 'android_app/AndroidManifest.xml'), 'utf8');
 assert(manifest.includes('android:allowBackup="false"'), 'allowBackup should be false');
 

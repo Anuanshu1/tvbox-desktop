@@ -18624,7 +18624,7 @@ function Search({ embedded = false, onBackRecommend } = {}) {
         ] })
       ] }) : null
     ] }) : null,
-    usable.length && !isBrowsing ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chips", style: { marginBottom: 14 }, children: [
+    usable.length && !isBrowsing ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chips search-site-chips", style: { marginBottom: 14 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
         {
