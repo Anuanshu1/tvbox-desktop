@@ -7880,7 +7880,8 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
     left: 0;
     right: 0;
     top: 0;
-    background: linear-gradient(180deg, rgba(11, 12, 15, 0.88) 0%, rgba(11, 12, 15, 0.56) 68%, transparent 100%) !important;
+    background-color: transparent !important;
+    background: linear-gradient(180deg, rgba(11, 12, 15, 0.72) 0%, rgba(11, 12, 15, 0.34) 62%, transparent 100%) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border-bottom: none !important;
@@ -7962,7 +7963,7 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
     border-radius: 0 !important;
     border: none !important;
     box-shadow: none !important;
-    min-height: calc(392px + var(--sat, 0px)) !important;
+    min-height: calc(348px + var(--sat, 0px)) !important;
     background: #0b0c0f;
   }
 
@@ -7972,7 +7973,8 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
 
   .bili-home-page.is-discover .cinema-hero .bili-spotlight-bg {
     inset: 0 !important;
-    background-position: center 18%;
+    background-size: cover !important;
+    background-position: center 20% !important;
     opacity: 0.94;
     transform: none;
   }
@@ -7980,16 +7982,16 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
   /* 多段丝滑渐黑遮罩自然融入 #0B0C0F 背景 */
   .bili-home-page.is-discover .cinema-hero .bili-spotlight-scrim {
     background:
-      linear-gradient(180deg, rgba(11, 12, 15, 0.56) 0%, rgba(11, 12, 15, 0.08) 28%, rgba(11, 12, 15, 0.42) 56%, rgba(11, 12, 15, 0.9) 82%, #0b0c0f 100%) !important;
+      linear-gradient(180deg, rgba(11, 12, 15, 0.42) 0%, rgba(11, 12, 15, 0.08) 28%, rgba(11, 12, 15, 0.42) 56%, rgba(11, 12, 15, 0.9) 82%, #0b0c0f 100%) !important;
   }
 
   :root[data-theme='light'] .bili-home-page.is-discover .cinema-hero .bili-spotlight-scrim {
     background:
-      linear-gradient(180deg, rgba(11, 12, 15, 0.5) 0%, rgba(11, 12, 15, 0.06) 30%, rgba(11, 12, 15, 0.52) 64%, rgba(11, 12, 15, 0.88) 88%, #f5f5f7 100%) !important;
+      linear-gradient(180deg, rgba(11, 12, 15, 0.4) 0%, rgba(11, 12, 15, 0.06) 30%, rgba(11, 12, 15, 0.52) 64%, rgba(11, 12, 15, 0.88) 88%, #f5f5f7 100%) !important;
   }
 
   .bili-home-page.is-discover .cinema-hero .bili-spotlight-inner {
-    min-height: calc(392px + var(--sat, 0px)) !important;
+    min-height: calc(348px + var(--sat, 0px)) !important;
     padding: calc(var(--sat, 0px) + 64px) 16px 8px !important;
     flex-direction: column;
     align-items: flex-start;
@@ -8059,10 +8061,45 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
     background: #f4f4f5;
   }
 
-  /* 手机端继续观看：单张 66vw 横滑，自然露出第 2 张一半暗示可滑 */
+  /* 手机端继续观看：必须是横向 Flex 滑动轨道（修复 4 列 Grid 挤压重叠），露出第 2 张一半暗示可滑 */
+  .cinema-continue-row.continue-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    gap: 12px !important;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cinema-continue-row.continue-row::-webkit-scrollbar {
+    display: none;
+  }
+
   .cinema-continue-card.continue-card {
-    flex: 0 0 66vw !important;
-    min-width: 66vw !important;
+    flex: 0 0 64vw !important;
+    width: 64vw !important;
+    min-width: 224px !important;
+    max-width: 270px !important;
+    overflow: hidden;
+  }
+
+  .cinema-continue-card .continue-body {
+    overflow: hidden;
+  }
+
+  .cinema-continue-card .continue-title,
+  .cinema-continue-card .continue-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 手机端海报墙统一 3 列杂志比例 */
+  .bili-grid,
+  .poster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px !important;
   }
 
   /* 手机端浮层毛玻璃底栏 + 0.5px 顶高光线 + 手势小白条安全区 */
@@ -8987,9 +9024,24 @@ body.tvbox-fs .player-stage-back {
   }
 
   .player-stage-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 32;
     width: 100%;
     background: #000;
     padding-top: var(--sat, 0px);
+  }
+
+  .app-shell.is-detail-route::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--sat, 28px) + 6px);
+    background: linear-gradient(180deg, rgba(11, 12, 15, 0.85) 0%, transparent 100%);
+    z-index: 22;
+    pointer-events: none;
   }
 
   .cinema-player-page .player-stage {
@@ -9106,10 +9158,43 @@ body.tv-mode .tv-focused {
   transition: transform 110ms ease, box-shadow 110ms ease;
 }
 
+.ep-collapse-toggle {
+  margin-top: 12px;
+  width: 100%;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.ep-collapse-toggle:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text);
+}
+
+:root[data-theme='light'] .ep-collapse-toggle {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+:root[data-theme='light'] .ep-collapse-toggle:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+body.tv-mode .ep-collapse-toggle {
+  height: 44px;
+  font-size: 14px;
+}
+
 body.tv-mode .topbar-pill-item.tv-focused,
 body.tv-mode .ep-grid-cell.tv-focused,
 body.tv-mode .ep-year-tab.tv-focused,
 body.tv-mode .ep-timeline-row.tv-focused,
+body.tv-mode .ep-collapse-toggle.tv-focused,
 body.tv-mode .cinema-cat-pill.tv-focused {
   outline-offset: 2px !important;
   transform: scale(1.03);

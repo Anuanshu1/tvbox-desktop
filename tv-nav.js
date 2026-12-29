@@ -13,6 +13,7 @@
     '.ep-year-tab',
     '.ep-grid-cell',
     '.ep-timeline-row',
+    '.ep-collapse-toggle',
     '.ep-row-card',
     '.ep-jump-btn',
     '.ep-sort-btn',

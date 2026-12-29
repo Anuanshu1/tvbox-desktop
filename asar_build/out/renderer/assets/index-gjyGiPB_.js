@@ -19468,6 +19468,7 @@ function Detail() {
   const [epRange, setEpRange] = reactExports.useState(0);
   const [epQuery, setEpQuery] = reactExports.useState("");
   const [jumpOpen, setJumpOpen] = reactExports.useState(false);
+  const [epExpanded, setEpExpanded] = reactExports.useState(false);
   const [sourceDrawerOpen, setSourceDrawerOpen] = reactExports.useState(false);
   const [streamQual, setStreamQual] = reactExports.useState(null);
   const [epView, setEpView] = reactExports.useState("grid");
@@ -19555,6 +19556,7 @@ function Detail() {
     setEpRange(0);
     setEpQuery("");
     setJumpOpen(false);
+    setEpExpanded(false);
   }, [siteKey, vodId, lineIndex, reversed]);
   reactExports.useEffect(() => {
     setStreamQual(null);
@@ -19833,6 +19835,7 @@ function Detail() {
           epGrouped.groups.length > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-range-scroll", children: epGrouped.groups.map((grp, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `ep-year-tab${!epQuery.trim() && epRange === idx ? " active" : ""}`, onClick: () => {
             setEpQuery("");
             setEpRange(idx);
+            setEpExpanded(false);
           }, children: grp.label }, grp.key)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grow" }),
           episodes.length > 50 || epGrouped.isDateMode && episodes.length > 20 ? jumpOpen || epQuery ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "ep-quick-filter", onSubmit: onJumpSubmit, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 12 }),
@@ -19848,28 +19851,60 @@ function Detail() {
             epGrouped.isDateMode ? "查期" : "跳集"
           ] }) : null
         ] }) : null,
-        epView === "list" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-timeline-list", children: filteredEpisodes.map((ep) => {
-          const isCurr = ep.index === resumeEpIndex;
-          const dp = epGrouped.isDateMode ? parseEpDate(ep.name) : null;
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            Link,
-            {
-              className: `ep-timeline-row${isCurr ? " active" : ""}`,
-              to: `/play/${encodeURIComponent(siteKey)}/${encodeURIComponent(vodId)}/${lineIndex}/${ep.index}`,
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-timeline-main truncate", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-primary tabular", children: dp ? `${dp.full}${dp.weekday ? ` · ${dp.weekday}` : ""}` : ep.name }),
-                  dp?.extra ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-extra truncate", children: dp.extra }) : null
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `ep-timeline-meta tabular${isCurr ? " is-gold" : ""}`, children: isCurr ? watchedEntry?.position >= 5 ? `看到 ${formatClock(watchedEntry.position)}` : "上次观看" : `第 ${ep.index + 1} ${epGrouped.unit}` })
-              ]
-            },
-            `${ep.index}-${ep.url}`
-          );
-        }) }) : epGrouped.isDateMode && !epQuery.trim() && activeGroup?.months ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-groups", children: activeGroup.months.map((mo) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-month-block", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-title", children: mo.label }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "player-ep-grid detail-compact-grid is-date is-borderless", children: mo.items.map(renderEpTile) })
-        ] }, mo.key)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `player-ep-grid detail-compact-grid is-borderless${epGrouped.isDateMode ? " is-date" : ""}`, children: filteredEpisodes.map(renderEpTile) })
+        (() => {
+          const searching = Boolean(epQuery.trim());
+          const isMob = typeof window !== "undefined" && window.innerWidth <= 768;
+          const gridLimit = isMob ? 15 : 20;
+          const listLimit = 8;
+          if (epView === "list") {
+            const needFold = !searching && filteredEpisodes.length > listLimit;
+            const vis = needFold && !epExpanded ? filteredEpisodes.slice(0, listLimit) : filteredEpisodes;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-timeline-list", children: vis.map((ep) => {
+                const isCurr = ep.index === resumeEpIndex;
+                const dp = epGrouped.isDateMode ? parseEpDate(ep.name) : null;
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  Link,
+                  {
+                    className: `ep-timeline-row${isCurr ? " active" : ""}`,
+                    to: `/play/${encodeURIComponent(siteKey)}/${encodeURIComponent(vodId)}/${lineIndex}/${ep.index}`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-timeline-main truncate", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-primary tabular", children: dp ? `${dp.full}${dp.weekday ? ` · ${dp.weekday}` : ""}` : ep.name }),
+                        dp?.extra ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-extra truncate", children: dp.extra }) : null
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `ep-timeline-meta tabular${isCurr ? " is-gold" : ""}`, children: isCurr ? watchedEntry?.position >= 5 ? `看到 ${formatClock(watchedEntry.position)}` : "上次观看" : `第 ${ep.index + 1} ${epGrouped.unit}` })
+                    ]
+                  },
+                  `${ep.index}-${ep.url}`
+                );
+              }) }),
+              needFold ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setEpExpanded((v) => !v), children: epExpanded ? "收起部分选集 ⌃" : `展开全部 ${filteredEpisodes.length} ${epGrouped.unit} ⌄` }) : null
+            ] });
+          }
+          if (epGrouped.isDateMode && !searching && activeGroup?.months) {
+            const needFold = activeGroup.months.length > 2 || activeGroup.items.length > 16;
+            const visMonths = needFold && !epExpanded ? activeGroup.months.slice(0, 2) : activeGroup.months;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-groups", children: visMonths.map((mo) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-month-block", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-title", children: mo.label }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "player-ep-grid detail-compact-grid is-date is-borderless", children: mo.items.map(renderEpTile) })
+              ] }, mo.key)) }),
+              needFold ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setEpExpanded((v) => !v), children: epExpanded ? "收起部分月份 ⌃" : `展开 ${activeGroup.label} 全部 ${activeGroup.items.length} 期 ⌄` }) : null
+            ] });
+          }
+          const needFold = !searching && filteredEpisodes.length > gridLimit;
+          let vis = filteredEpisodes;
+          if (needFold && !epExpanded) {
+            const curPos = resumeEpIndex >= 0 ? filteredEpisodes.findIndex((e2) => e2.index === resumeEpIndex) : -1;
+            const sliceEnd = curPos >= gridLimit ? Math.min(filteredEpisodes.length, Math.ceil((curPos + 1) / 5) * 5) : gridLimit;
+            vis = filteredEpisodes.slice(0, sliceEnd);
+          }
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `player-ep-grid detail-compact-grid is-borderless${epGrouped.isDateMode ? " is-date" : ""}`, children: vis.map(renderEpTile) }),
+            needFold ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setEpExpanded((v) => !v), children: epExpanded ? "收起部分选集 ⌃" : `展开全部 ${filteredEpisodes.length} ${epGrouped.unit} ⌄` }) : null
+          ] });
+        })()
       ] }) : null
     ] }) : null
   ] });
@@ -63233,6 +63268,7 @@ function Player2() {
   const [sideEpView, setSideEpView] = reactExports.useState("grid");
   const [sideJumpOpen, setSideJumpOpen] = reactExports.useState(false);
   const [sideEpQuery, setSideEpQuery] = reactExports.useState("");
+  const [sideEpExpanded, setSideEpExpanded] = reactExports.useState(false);
   const [descExpanded, setDescExpanded] = reactExports.useState(false);
   const [sourcePanelOpen, setSourcePanelOpen] = reactExports.useState(false);
   const [favBusy, setFavBusy] = reactExports.useState(false);
@@ -63254,6 +63290,7 @@ function Player2() {
     setSourcePanelOpen(false);
     setSideJumpOpen(false);
     setSideEpQuery("");
+    setSideEpExpanded(false);
   }, [epIndex, lineIndex, vodId]);
   reactExports.useEffect(() => {
     setSideUserRev(false);
@@ -64252,6 +64289,7 @@ function Player2() {
           playerEpGrouped.groups.length > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-range-scroll", children: playerEpGrouped.groups.map((grp, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `ep-year-tab${!sideQNorm && safeSideRange === idx ? " active" : ""}`, onClick: () => {
             setSideEpQuery("");
             setSideEpRange(idx);
+            setSideEpExpanded(false);
           }, children: grp.label }, grp.key)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grow" }),
           episodes.length > 50 || playerEpGrouped.isDateMode && episodes.length > 20 ? sideJumpOpen || sideEpQuery ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "ep-quick-filter", onSubmit: onSideJumpSubmit, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 12 }),
@@ -64267,29 +64305,64 @@ function Player2() {
             playerEpGrouped.isDateMode ? "查期" : "跳集"
           ] }) : null
         ] }) : null,
-        sideEpView === "list" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-timeline-list player-side-scroll", children: shownSideEps.map((ep) => {
-          const isCur = ep.index === epIndex;
-          const dp = playerEpGrouped.isDateMode ? parseEpDate(ep.name) : null;
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              className: `ep-timeline-row${isCur ? " active" : ""}`,
-              onClick: () => goTo(ep.index),
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-timeline-main truncate", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-primary tabular", children: dp ? `${dp.full}${dp.weekday ? ` · ${dp.weekday}` : ""}` : ep.name }),
-                  dp?.extra ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-extra truncate", children: dp.extra }) : null
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `ep-timeline-meta tabular${isCur ? " is-gold" : ""}`, children: isCur ? "正在播放" : `第 ${ep.index + 1} ${playerEpGrouped.unit}` })
-              ]
-            },
-            `${ep.index}-${ep.url}`
-          );
-        }) }) : playerEpGrouped.isDateMode && !sideQNorm && activeSideGroup?.months ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-groups player-side-scroll", children: activeSideGroup.months.map((mo) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-month-block", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-title", children: mo.label }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "player-ep-grid is-date is-borderless", children: mo.items.map(renderPlayerEpTile) })
-        ] }, mo.key)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `player-ep-grid is-borderless${playerEpGrouped.isDateMode ? " is-date" : ""}`, children: shownSideEps.map(renderPlayerEpTile) })
+        (() => {
+          const isMob = typeof window !== "undefined" && window.innerWidth <= 768;
+          const gridLimit = isMob ? 15 : 20;
+          const listLimit = 8;
+          if (sideEpView === "list") {
+            const needFold = !sideQNorm && shownSideEps.length > listLimit;
+            const vis = needFold && !sideEpExpanded ? shownSideEps.slice(0, listLimit) : shownSideEps;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-timeline-list player-side-scroll", children: vis.map((ep) => {
+                const isCur = ep.index === epIndex;
+                const dp = playerEpGrouped.isDateMode ? parseEpDate(ep.name) : null;
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    className: `ep-timeline-row${isCur ? " active" : ""}`,
+                    onClick: () => goTo(ep.index),
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-timeline-main truncate", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-primary tabular", children: dp ? `${dp.full}${dp.weekday ? ` · ${dp.weekday}` : ""}` : ep.name }),
+                        dp?.extra ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ep-timeline-extra truncate", children: dp.extra }) : null
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `ep-timeline-meta tabular${isCur ? " is-gold" : ""}`, children: isCur ? "正在播放" : `第 ${ep.index + 1} ${playerEpGrouped.unit}` })
+                    ]
+                  },
+                  `${ep.index}-${ep.url}`
+                );
+              }) }),
+              needFold ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setSideEpExpanded((v) => !v), children: sideEpExpanded ? "收起部分选集 ⌃" : `展开全部 ${shownSideEps.length} ${playerEpGrouped.unit} ⌄` }) : null
+            ] });
+          }
+          if (playerEpGrouped.isDateMode && !sideQNorm && activeSideGroup?.months) {
+            const needFold = activeSideGroup.months.length > 2 || activeSideGroup.items.length > 16;
+            const curMonthIdx = activeSideGroup.months.findIndex((mo) => mo.items.some((e2) => e2.index === epIndex));
+            const keepMonths = Math.max(2, curMonthIdx >= 0 ? curMonthIdx + 1 : 2);
+            const visMonths = needFold && !sideEpExpanded ? activeSideGroup.months.slice(0, keepMonths) : activeSideGroup.months;
+            const actuallyFolded = visMonths.length < activeSideGroup.months.length;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-groups player-side-scroll", children: visMonths.map((mo) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ep-month-block", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "ep-month-title", children: mo.label }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "player-ep-grid is-date is-borderless", children: mo.items.map(renderPlayerEpTile) })
+              ] }, mo.key)) }),
+              needFold && (actuallyFolded || sideEpExpanded) ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setSideEpExpanded((v) => !v), children: sideEpExpanded ? "收起部分月份 ⌃" : `展开 ${activeSideGroup.label} 全部 ${activeSideGroup.items.length} 期 ⌄` }) : null
+            ] });
+          }
+          const needFold = !sideQNorm && shownSideEps.length > gridLimit;
+          let vis = shownSideEps;
+          if (needFold && !sideEpExpanded) {
+            const curPos = shownSideEps.findIndex((e2) => e2.index === epIndex);
+            const sliceEnd = curPos >= gridLimit ? Math.min(shownSideEps.length, Math.ceil((curPos + 1) / 5) * 5) : gridLimit;
+            vis = shownSideEps.slice(0, sliceEnd);
+          }
+          const actuallyFolded = vis.length < shownSideEps.length;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `player-ep-grid is-borderless${playerEpGrouped.isDateMode ? " is-date" : ""}`, children: vis.map(renderPlayerEpTile) }),
+            needFold && (actuallyFolded || sideEpExpanded) ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ep-collapse-toggle", onClick: () => setSideEpExpanded((v) => !v), children: sideEpExpanded ? "收起部分选集 ⌃" : `展开全部 ${shownSideEps.length} ${playerEpGrouped.unit} ⌄` }) : null
+          ] });
+        })()
       ] })
     ] }),
     relatedVods.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "player-related-section", children: [

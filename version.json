@@ -1,9 +1,9 @@
 {
-  "version": "1.3.4",
+  "version": "1.3.5",
   "buildId": "",
   "buildTime": "",
-  "notes": "Windows 端新增 ~1MB app.asar.gz 增量热更新（SHA-256 校验 + 备份回滚 + 自动重启，免重下 116MB 整包）与实时网速显示；Windows / Android 手机 / TCL 电视全平台接入 GitHub 国内加速镜像自动测速与故障回退",
-  "apkAssetName": "TVBox-v1.3.4.apk",
+  "notes": "修复手机端「继续观看」多卡挤压重叠与海报墙 3 列统一比例、优化首页顶栏与 Hero 过渡、新增手机播放页视频吸顶防撞状态栏刘海，并在手机/电脑/TCL三端选集过多时支持默认折叠与一键展开收起",
+  "apkAssetName": "TVBox-v1.3.5.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }
