@@ -8,13 +8,27 @@
     'input:not([disabled]):not([type="hidden"])',
     'select:not([disabled])',
     'textarea:not([disabled])',
+    '.topbar-pill-item',
+    '.cinema-cat-pill',
+    '.ep-year-tab',
+    '.ep-grid-cell',
+    '.ep-timeline-row',
+    '.ep-row-card',
+    '.ep-jump-btn',
+    '.ep-sort-btn',
+    '.player-source-trigger',
+    '.player-tool-chip',
+    '.detail-stage-back',
+    '.player-stage-back',
+    '.player-ep-card',
+    '.side-match-row',
     '.local-folder-card',
     '.local-file-card',
     '.tvbox-ep-btn:not(.is-disabled)',
     '.live-channel-item',
     '.channel-item',
     '.source-item',
-    '.spotlight-thumb',
+    '.spotlight-dot',
     '[data-tv-focus]'
   ].join(',');
 
@@ -138,12 +152,19 @@
 
   function pickInitialFocus() {
     const preferred = [
+      '.detail-actions a.btn-cinema-primary',
       '.detail-actions a.btn-primary',
+      '.player-primary-row button.btn-cinema-primary',
       '.player-bar button.btn-primary',
+      '.cinema-hero a.btn-cinema-primary',
       '.bili-spotlight a.btn-primary',
+      '.cinema-continue-row a.continue-card',
       '.bili-grid a.vod-card',
+      '.ep-grid-cell.active',
+      '.ep-grid-cell',
       '.local-file-card',
       '.local-folder-card',
+      '.topbar-pill-item.active',
       '.bili-tab.active',
       '.sidebar-nav .nav-item.active',
       '.sidebar-nav .nav-item'
@@ -347,7 +368,12 @@
 
     if (action === 'menu') {
       if (document.body?.classList.contains('page-player') || window.location.hash.startsWith('#/play/')) {
-        const fsBtn = [...document.querySelectorAll('.player-bar button')].find(b => b.textContent.includes('全屏'));
+        const art = window.__tvboxActiveArt;
+        if (art && typeof art._tvboxToggleFs === 'function') {
+          art._tvboxToggleFs();
+          return true;
+        }
+        const fsBtn = [...document.querySelectorAll('.player-primary-row button, .player-bar button')].find(b => b.textContent.includes('全屏'));
         if (fsBtn) { fsBtn.click(); return true; }
       }
       return false;

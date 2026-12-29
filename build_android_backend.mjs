@@ -106,6 +106,11 @@ async function getProxyStatus() {
 
 const nativeFetchPending = new Map();
 let nativeFetchSeq = 0;
+function makeAbortError(msg = '请求超时或已取消') {
+  const err = new Error(msg);
+  err.name = 'AbortError';
+  return err;
+}
 globalThis.__tvboxNativeFetchDone = function (reqId, jsonStr) {
   const entry = nativeFetchPending.get(reqId);
   if (!entry) return;

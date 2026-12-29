@@ -7880,10 +7880,14 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
     left: 0;
     right: 0;
     top: 0;
-    background: linear-gradient(180deg, rgba(11, 12, 15, 0.72) 0%, rgba(11, 12, 15, 0.28) 65%, transparent 100%) !important;
+    background: linear-gradient(180deg, rgba(11, 12, 15, 0.88) 0%, rgba(11, 12, 15, 0.56) 68%, transparent 100%) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border-bottom: none !important;
+  }
+
+  .topbar.is-overlay-hero .topbar-mtext-tab {
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.72);
   }
 
   .topbar.is-overlay-hero .topbar-brand-mark,
@@ -7946,6 +7950,11 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
   /* 首页发现页：去掉顶部内边距让 Hero 全宽铺满并延伸至状态栏背后 */
   .bili-home-page.is-discover {
     padding-top: 0 !important;
+  }
+
+  .bili-home-page.is-discover .home-loading-section {
+    margin-top: 0 !important;
+    padding-top: calc(var(--sat, 28px) + 58px) !important;
   }
 
   .bili-home-page.is-discover .cinema-hero.bili-spotlight {
@@ -8091,4 +8100,1017 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
   .cmd-overlay {
     padding-top: calc(var(--sat, 28px) + 18px);
   }
+}
+
+/* ==========================================================================
+   v1.3.3 沉浸式二级播放页（手机 / 电脑 / TCL 智能电视三端统一旗舰审美）
+   ========================================================================== */
+
+/* 1. ArtPlayer 贴底极细进度条（3px + 10px 暖金点）+ 渐黑遮罩（三端统一） */
+.art-video-player .art-bottom,
+:root[data-platform='android'] body:not(.tvbox-fs) .art-video-player .art-bottom {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  top: auto !important;
+  height: auto !important;
+  padding: 20px 10px 5px !important;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.36) 56%, transparent 100%) !important;
+}
+
+.art-video-player .art-progress {
+  height: 14px !important;
+  padding-bottom: 2px !important;
+  align-items: flex-end !important;
+}
+
+.art-video-player .art-control-progress-inner {
+  height: 3px !important;
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+
+.art-video-player .art-progress-loaded {
+  background: rgba(255, 255, 255, 0.36) !important;
+  border-radius: 9999px !important;
+}
+
+.art-video-player .art-progress-played {
+  background: #e2b879 !important;
+  border-radius: 9999px !important;
+}
+
+.art-video-player .art-progress-indicator {
+  width: 10px !important;
+  height: 10px !important;
+  top: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  background: #e2b879 !important;
+  border: none !important;
+  box-shadow: 0 0 0 2px rgba(226, 184, 121, 0.32) !important;
+  transition: width 120ms ease, height 120ms ease !important;
+}
+
+.art-video-player .art-progress:active .art-progress-indicator,
+.art-video-player .art-progress:hover .art-progress-indicator {
+  width: 14px !important;
+  height: 14px !important;
+}
+
+.art-video-player .art-controls {
+  height: 34px !important;
+  min-height: 34px !important;
+}
+
+.tvbox-speed-val {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* 2. 播放器左上角内嵌半透明返回按钮 */
+.player-stage {
+  position: relative;
+}
+
+.player-stage-back {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 26;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 12, 15, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f4f4f5;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 150ms var(--ease), opacity 180ms var(--ease);
+}
+
+.player-stage-back:hover {
+  background: rgba(11, 12, 15, 0.84);
+}
+
+body.tvbox-fs .player-stage-back {
+  display: none !important;
+}
+
+/* 3. 播放页信息区：主白剧名 + 弱化副信息 + 折叠简介 + 双主按钮 + 单行工具条 */
+.player-below-body {
+  padding-top: 16px;
+}
+
+.player-title-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.player-title-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.player-vod-heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.28;
+}
+
+.player-vod-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.player-ad-subtle {
+  color: #e2b879;
+  opacity: 0.88;
+}
+
+.player-desc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.player-desc-btn:hover {
+  color: var(--text);
+}
+
+.rot-down {
+  transform: rotate(90deg);
+  transition: transform 160ms var(--ease);
+}
+
+.rot-up {
+  transform: rotate(-90deg);
+  transition: transform 160ms var(--ease);
+}
+
+.player-synopsis-expanded {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.player-primary-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.player-main-cta,
+.player-sec-cta {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.player-sec-cta {
+  background: #181a20 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #f4f4f5 !important;
+}
+
+.player-sec-cta:hover {
+  background: #20232b !important;
+  border-color: rgba(226, 184, 121, 0.42) !important;
+}
+
+:root[data-theme='light'] .player-sec-cta {
+  background: #ffffff !important;
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  color: #111318 !important;
+}
+
+/* 单行横向滑动轻盈工具条（绝不折行、绝无孤按钮） */
+.player-tools-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.player-tools-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.player-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.player-tool-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.player-tool-chip.is-active {
+  background: var(--cinema-gold-soft);
+  border-color: var(--cinema-gold-border);
+  color: var(--cinema-gold);
+}
+
+/* 4. 无套娃选集区 + 5 列紧凑数字网格（一屏尽览 25+ 集，无粗滚动条） */
+.cinema-player-side.player-side {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 0 0 !important;
+  gap: 12px;
+  max-height: none;
+}
+
+.player-ep-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.player-ep-header-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.player-ep-heading {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.player-ep-total {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.player-source-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.player-source-trigger:hover,
+.player-source-trigger.is-active {
+  border-color: var(--cinema-gold-border);
+  color: var(--cinema-gold);
+}
+
+.player-source-drawer {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.player-source-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-source-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-source-group-label {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.player-ep-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+  max-height: 460px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.player-ep-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.player-side-ranges {
+  flex-shrink: 0;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.player-side-ranges::-webkit-scrollbar {
+  display: none;
+}
+.player-side-ranges .chip {
+  flex-shrink: 0;
+}
+
+.ep-grid-cell {
+  position: relative;
+  height: 44px;
+  padding: 0 5px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  overflow: hidden;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+:root[data-theme='light'] .ep-grid-cell {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.ep-grid-cell.is-date-tile {
+  flex-direction: column;
+  height: 52px;
+  gap: 2px;
+  padding: 4px 4px;
+}
+
+.ep-grid-num {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.ep-grid-weekday {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-3);
+  line-height: 1;
+}
+
+.ep-grid-cell.active .ep-grid-weekday {
+  color: rgba(226, 184, 121, 0.82);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 详情页顶栏 + 单行年份/分段横滑（右侧羽化）+ 月份分组 + 细线时间轴列表 */
+.detail-ep-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme='light'] .detail-ep-topbar {
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+.ep-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.ep-sort-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+:root[data-theme='light'] .ep-sort-btn {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ep-smart-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ep-range-scroll {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 22px;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+}
+
+.ep-range-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.ep-year-tab {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.ep-year-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ep-year-tab.active {
+  background: rgba(226, 184, 121, 0.14);
+  border-color: rgba(226, 184, 121, 0.45);
+  color: #e2b879;
+  font-weight: 600;
+}
+
+:root[data-theme='light'] .ep-year-tab:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme='light'] .ep-year-tab.active {
+  background: rgba(180, 122, 42, 0.12);
+  border-color: rgba(180, 122, 42, 0.4);
+  color: #9e6820;
+}
+
+.ep-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.ep-jump-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+:root[data-theme='light'] .ep-jump-btn {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ep-quick-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  border: 1px solid var(--cinema-gold-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  width: 112px;
+  flex-shrink: 0;
+}
+
+.ep-quick-filter input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.ep-quick-clear {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* 月份轻量分组标题 */
+.ep-month-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ep-month-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-month-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+  padding-left: 2px;
+}
+
+/* 细线分隔时间轴列表（无圆角小黑盒，极简杂志感） */
+.ep-timeline-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ep-timeline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms var(--ease), color 120ms var(--ease);
+}
+
+:root[data-theme='light'] .ep-timeline-row {
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+.ep-timeline-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ep-timeline-row.active {
+  color: #e2b879;
+}
+
+.ep-timeline-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ep-timeline-primary {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ep-timeline-extra {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.ep-timeline-meta {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ep-timeline-meta.is-gold {
+  color: #e2b879;
+  font-weight: 500;
+}
+
+.player-side-scroll {
+  max-height: 480px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.player-side-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.player-ep-grid.is-date {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.detail-compact-grid {
+  max-height: none;
+  overflow: visible;
+}
+
+/* 详情页左上角沉浸式返回圆按钮（移动端显示，桌面端保留内联返回） */
+.detail-stage-back {
+  display: none;
+}
+
+@media (min-width: 769px) {
+  .cinema-detail-hero {
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .detail-compact-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .detail-compact-grid.is-date {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cinema-player-side .player-ep-grid.is-date {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ep-grid-cell:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: transparent;
+  color: var(--text);
+}
+
+:root[data-theme='light'] .ep-grid-cell:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.ep-grid-cell.active {
+  background: rgba(226, 184, 121, 0.14);
+  border-color: rgba(226, 184, 121, 0.5);
+  color: #e2b879;
+  font-weight: 600;
+}
+
+:root[data-theme='light'] .ep-grid-cell.active {
+  background: rgba(180, 122, 42, 0.12);
+  border-color: rgba(180, 122, 42, 0.45);
+  color: #9e6820;
+}
+
+.ep-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+
+.ep-eq-bars i {
+  display: block;
+  width: 2px;
+  background: #e2b879;
+  border-radius: 1px;
+  animation: epEq 0.9s ease-in-out infinite alternate;
+}
+
+.ep-eq-bars i:nth-child(1) {
+  height: 5px;
+  animation-delay: 0s;
+}
+.ep-eq-bars i:nth-child(2) {
+  height: 10px;
+  animation-delay: 0.2s;
+}
+.ep-eq-bars i:nth-child(3) {
+  height: 7px;
+  animation-delay: 0.4s;
+}
+
+@keyframes epEq {
+  from {
+    transform: scaleY(0.4);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.player-related-section {
+  margin-top: 32px;
+}
+
+/* 5. 电脑端播放页优雅两栏比例 */
+@media (min-width: 769px) {
+  .cinema-player-page .player-layout {
+    grid-template-columns: minmax(0, 1fr) 336px;
+    gap: 24px;
+  }
+  .player-ep-grid {
+    max-height: 520px;
+  }
+}
+
+/* 6. 手机端播放页 & 详情页：砍掉全局顶栏和底栏，全宽 Edge-to-Edge 沉浸二级页 */
+@media (max-width: 768px) {
+  .app-shell.is-play-route .topbar,
+  .app-shell.is-play-route .sidebar,
+  .app-shell.is-detail-route .topbar,
+  .app-shell.is-detail-route .sidebar {
+    display: none !important;
+  }
+
+  .app-shell.is-play-route .app-content,
+  .app-shell.is-detail-route .app-content {
+    padding-bottom: 0 !important;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-page {
+    padding: 0 0 calc(32px + var(--sab, env(safe-area-inset-bottom, 0px))) !important;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-hero {
+    border-radius: 0 !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: calc(var(--sat, 28px) + 56px) 16px 22px !important;
+    min-height: 290px;
+    background: #0b0c0f;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-hero .detail-hero-bg {
+    opacity: 0.72;
+    filter: blur(0px) saturate(1.06);
+    background-position: center 22%;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-hero .detail-hero-scrim {
+    background: linear-gradient(
+      to bottom,
+      rgba(11, 12, 15, 0.36) 0%,
+      rgba(11, 12, 15, 0.58) 48%,
+      rgba(11, 12, 15, 0.94) 84%,
+      #0b0c0f 100%
+    ) !important;
+  }
+
+  .app-shell.is-detail-route .detail-stage-back {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: calc(var(--sat, 28px) + 10px);
+    left: 16px;
+    z-index: 25;
+    width: 36px;
+    height: 36px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(11, 12, 15, 0.56);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #f4f4f5;
+    cursor: pointer;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-poster {
+    display: none !important;
+  }
+
+  .app-shell.is-detail-route .cinema-detail-body {
+    margin-top: 8px !important;
+    padding: 0 16px !important;
+  }
+
+  .app-shell.is-detail-route .detail-title {
+    font-size: 26px !important;
+    letter-spacing: -0.02em;
+  }
+
+  .app-shell.is-detail-route .detail-actions {
+    margin-top: 14px;
+  }
+
+  .app-shell.is-play-route .cinema-player-page {
+    padding: 0 0 calc(28px + var(--sab, env(safe-area-inset-bottom, 0px))) !important;
+  }
+
+  .player-side-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .app-shell.is-play-route .player-layout {
+    gap: 0 !important;
+  }
+
+  .player-stage-wrap {
+    width: 100%;
+    background: #000;
+    padding-top: var(--sat, 0px);
+  }
+
+  .cinema-player-page .player-stage {
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .player-below-body {
+    padding: 14px 16px 0;
+  }
+
+  .player-vod-heading {
+    font-size: 19px;
+  }
+
+  .player-primary-row {
+    margin-top: 14px;
+  }
+
+  .player-primary-row > .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .cinema-player-side.player-side {
+    padding: 20px 16px 0 !important;
+  }
+
+  .player-ep-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-height: none;
+    overflow: visible;
+  }
+
+  .player-related-section {
+    margin-top: 26px;
+    padding: 0 16px;
+  }
+}
+
+/* 7. TCL 智能电视端（body.tv-mode）10-foot 旗舰影院规范 */
+body.tv-mode .page {
+  padding: 24px 44px 52px;
+  max-width: 1680px;
+}
+
+body.tv-mode .topbar {
+  height: 64px;
+  padding: 0 44px !important;
+  background: rgba(11, 12, 15, 0.92);
+}
+
+body.tv-mode .topbar-brand-name {
+  font-size: 19px;
+}
+
+body.tv-mode .topbar-pill-item {
+  height: 36px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+
+body.tv-mode .bili-section-title {
+  font-size: 20px;
+}
+
+body.tv-mode .vod-card-title {
+  font-size: 15px;
+}
+
+body.tv-mode .ep-grid-cell {
+  height: 52px;
+  font-size: 15px;
+}
+
+body.tv-mode .ep-grid-cell.is-date-tile {
+  height: 60px;
+}
+
+body.tv-mode .ep-year-tab {
+  height: 36px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+body.tv-mode .ep-timeline-row {
+  min-height: 54px;
+  padding: 12px 10px;
+}
+
+body.tv-mode .ep-timeline-primary {
+  font-size: 16px;
+}
+
+body.tv-mode .detail-compact-grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 12px;
+}
+
+body.tv-mode .detail-compact-grid.is-date {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+body.tv-focus-active .tv-focused,
+body.tv-mode .tv-focused {
+  outline: 3px solid #e2b879 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(226, 184, 121, 0.28), 0 14px 32px rgba(0, 0, 0, 0.45) !important;
+  transform: scale(1.035);
+  position: relative;
+  z-index: 20;
+  transition: transform 110ms ease, box-shadow 110ms ease;
+}
+
+body.tv-mode .topbar-pill-item.tv-focused,
+body.tv-mode .ep-grid-cell.tv-focused,
+body.tv-mode .ep-year-tab.tv-focused,
+body.tv-mode .ep-timeline-row.tv-focused,
+body.tv-mode .cinema-cat-pill.tv-focused {
+  outline-offset: 2px !important;
+  transform: scale(1.03);
 }

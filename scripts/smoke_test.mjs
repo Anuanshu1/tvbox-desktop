@@ -86,6 +86,8 @@ assert(java.includes('instanceof Inet4Address'), 'Android DNS check must not fla
 assert(!java.includes('java.net.preferIPv4Stack'), 'preferIPv4Stack breaks 5G/IPv6 Android networks');
 const manifest = fs.readFileSync(path.join(ROOT, 'android_app/AndroidManifest.xml'), 'utf8');
 assert(manifest.includes('android:allowBackup="false"'), 'allowBackup should be false');
+const buildAnd = fs.readFileSync(path.join(ROOT, 'build_android_backend.mjs'), 'utf8');
+assert(buildAnd.includes('function makeAbortError'), 'build_android_backend.mjs must define makeAbortError to prevent Android timeout hangs');
 
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
