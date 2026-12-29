@@ -5446,3 +5446,1550 @@ body.tvbox-fs .art-video-player.art-fullscreen-web .art-bottom,
   padding-right: max(20px, env(safe-area-inset-right, 0px)) !important;
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)) !important;
 }
+
+/* ==========================================================================
+   v1.3.0 影院极简编辑风视觉重构（TVBox Editorial Cinema）
+   ========================================================================== */
+
+:root {
+  --cinema-gold: #d6a86e;
+  --cinema-gold-soft: rgba(214, 168, 110, 0.13);
+  --cinema-gold-border: rgba(214, 168, 110, 0.44);
+  --topbar-h: 58px;
+}
+
+:root[data-platform='desktop'] {
+  --topbar-h: 52px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface-page: #0b0c10;
+  --surface-card: #13151b;
+  --bg: #111319;
+  --bg-2: #171a22;
+  --bg-3: #1f232e;
+  --bg-hover: #252a36;
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #f3f5f9;
+  --text-2: #a5adbe;
+  --text-3: #6c7486;
+  --text-4: #4d5465;
+  --shadow-1: 0 2px 10px rgba(0, 0, 0, 0.34);
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, 0.46);
+  --shadow-3: 0 20px 54px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme='light'] {
+  --surface-page: #f6f7f9;
+  --surface-card: #ffffff;
+  --cinema-gold: #b8843f;
+  --cinema-gold-soft: rgba(184, 132, 63, 0.11);
+  --cinema-gold-border: rgba(184, 132, 63, 0.38);
+}
+
+/* 桌面端去侧栏：完全采用参考图的顶部极简导航壳 */
+@media (min-width: 769px) {
+  .sidebar {
+    display: none !important;
+  }
+}
+
+.boot-logo,
+.first-run-logo {
+  background: #171a22;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-theme='light'] .boot-logo,
+:root[data-theme='light'] .first-run-logo {
+  background: #111318;
+  color: #fff;
+}
+
+/* ---------- 顶部极简导航栏 ---------- */
+.topbar {
+  height: var(--topbar-h);
+  padding: 0 24px;
+  gap: 16px;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.9);
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-theme='dark'] .topbar {
+  background: rgba(11, 12, 16, 0.88);
+  border-bottom-color: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-platform='desktop'] .topbar {
+  padding-right: 148px;
+}
+
+.topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  text-decoration: none;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.topbar-brand-mark {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+
+.topbar-brand-name {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.topbar-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 18, 25, 0.06);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+:root[data-theme='dark'] .topbar-nav-pill {
+  background: #14171f;
+  border-color: rgba(255, 255, 255, 0.075);
+}
+
+.topbar-pill-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.topbar-pill-item:hover {
+  color: var(--text);
+}
+
+.topbar-pill-item.active {
+  background: #111318;
+  color: #fff;
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .topbar-pill-item.active {
+  background: #252935;
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.topbar .search-box {
+  width: 220px;
+  transition: width 200ms var(--ease);
+}
+
+.topbar .search-box:focus-within {
+  width: 280px;
+}
+
+.topbar .search-box input {
+  height: 34px;
+  padding: 0 56px 0 32px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(15, 18, 25, 0.05);
+  border-color: var(--border);
+}
+
+:root[data-theme='dark'] .topbar .search-box input {
+  background: #14171f;
+  border-color: rgba(255, 255, 255, 0.085);
+}
+
+:root[data-theme='dark'] .topbar .search-box input:focus {
+  background: #1a1e28;
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+.topbar .search-icon {
+  left: 11px;
+}
+
+.topbar .search-submit-btn {
+  height: 26px;
+  padding: 0 10px;
+  right: 4px;
+  border-radius: 999px;
+  background: #111318;
+  color: #fff;
+  font-size: 11.5px;
+}
+
+:root[data-theme='dark'] .topbar .search-submit-btn {
+  background: #f3f5f9;
+  color: #0b0c10;
+}
+
+:root[data-theme='dark'] .topbar .search-submit-btn:hover {
+  background: #ffffff;
+}
+
+.topbar-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  text-decoration: none;
+  transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.topbar-icon-btn:hover:not(:disabled) {
+  background: rgba(128, 136, 152, 0.14);
+  color: var(--text);
+}
+
+.topbar-icon-btn.active {
+  background: rgba(128, 136, 152, 0.18);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.topbar-icon-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cinema-gold);
+}
+
+/* ---------- 影院级主按钮（纯白极简 CTA） ---------- */
+.btn-cinema-primary {
+  background: #111318;
+  border: 1px solid #111318;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 10px;
+  height: 38px;
+  padding: 0 18px;
+}
+
+.btn-cinema-primary:hover:not(:disabled) {
+  background: #222631;
+  border-color: #222631;
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .btn-cinema-primary {
+  background: #f5f6f8;
+  border-color: #f5f6f8;
+  color: #0b0c10;
+}
+
+:root[data-theme='dark'] .btn-cinema-primary:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0b0c10;
+}
+
+.btn-cinema-primary.btn-sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+/* ---------- 首页：宽屏影院 Hero Banner（对应参考图 1） ---------- */
+.page {
+  max-width: 1380px;
+  padding: 20px 28px 56px;
+}
+
+.bili-home-page {
+  padding-top: 18px;
+}
+
+@media (min-width: 769px) {
+  .bili-channel-bar.mobile-only-bar {
+    display: none !important;
+  }
+}
+
+.cinema-hero.bili-spotlight {
+  position: relative;
+  min-height: 316px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0d0f14;
+  box-shadow: var(--shadow-2);
+  margin-bottom: 18px;
+}
+
+.cinema-hero .bili-spotlight-bg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 28%;
+  background-size: cover;
+  background-position: center 22%;
+  filter: none;
+  opacity: 0.9;
+  transform: scale(1.02);
+  transition: background-image 360ms var(--ease);
+}
+
+.cinema-hero .bili-spotlight-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #0d0f14 0%, #0d0f14 30%, rgba(13, 15, 20, 0.86) 48%, rgba(13, 15, 20, 0.34) 72%, rgba(13, 15, 20, 0.14) 100%),
+    linear-gradient(180deg, rgba(13, 15, 20, 0.12) 0%, rgba(13, 15, 20, 0.04) 55%, rgba(13, 15, 20, 0.78) 100%);
+}
+
+.cinema-hero .bili-spotlight-inner {
+  position: relative;
+  z-index: 2;
+  min-height: 316px;
+  padding: 32px 36px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.cinema-hero .bili-spotlight-info {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cinema-hero .spotlight-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.cinema-hero .bili-spotlight-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+.cinema-hero .bili-spotlight-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: rgba(235, 238, 245, 0.72);
+}
+
+.meta-dot {
+  opacity: 0.45;
+  margin: 0 1px;
+}
+
+.spotlight-score {
+  color: var(--cinema-gold) !important;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cinema-hero .bili-spotlight-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.cinema-hero .spotlight-cta {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34) !important;
+}
+
+.spotlight-ghost {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #f3f5f9 !important;
+  backdrop-filter: blur(10px);
+  font-weight: 500;
+}
+
+.spotlight-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+.spotlight-ghost.is-fav {
+  border-color: var(--cinema-gold-border) !important;
+  color: var(--cinema-gold) !important;
+}
+
+.spotlight-icon-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #f3f5f9 !important;
+  backdrop-filter: blur(10px);
+}
+
+.spotlight-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+}
+
+.spotlight-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+}
+
+.spotlight-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: width 200ms var(--ease), background 200ms var(--ease);
+}
+
+.spotlight-dot.active {
+  width: 22px;
+  background: #ffffff;
+}
+
+/* ---------- 首页分类胶囊条（对应参考图 1） ---------- */
+.cinema-cat-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.cinema-cat-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+  min-width: 0;
+}
+
+.cinema-cat-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.cinema-cat-pill {
+  height: 32px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: all 150ms var(--ease);
+}
+
+.cinema-cat-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.cinema-cat-pill.active {
+  background: #111318;
+  border-color: #111318;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .cinema-cat-pill {
+  background: #14171f;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme='dark'] .cinema-cat-pill:hover {
+  background: #1c202c;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='dark'] .cinema-cat-pill.active {
+  background: #f5f6f8;
+  border-color: #f5f6f8;
+  color: #0b0c10;
+}
+
+.cinema-refresh-btn {
+  flex-shrink: 0;
+}
+
+/* ---------- 首页：继续观看 16:9 宽屏横卡 + 暖金进度条（对应参考图 1） ---------- */
+.bili-section-head {
+  margin-bottom: 14px;
+}
+
+.bili-section-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.cinema-continue-row.continue-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cinema-continue-card.continue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  text-decoration: none;
+  color: inherit;
+}
+
+.cinema-continue-thumb.continue-poster {
+  position: relative;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #14171f;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.cinema-continue-thumb .poster {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 9 !important;
+  border-radius: 0;
+}
+
+.cinema-continue-thumb::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44%;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.72));
+  pointer-events: none;
+}
+
+.cinema-continue-card .continue-play {
+  opacity: 0;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.cinema-continue-card:hover .continue-play {
+  opacity: 1;
+}
+
+.cinema-thumb-bar.continue-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 9px;
+  height: 3px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.cinema-thumb-bar.continue-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cinema-gold);
+}
+
+.cinema-continue-card .continue-body {
+  padding: 0 2px;
+}
+
+.cinema-continue-card .continue-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cinema-continue-card .continue-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+/* ---------- 精致 2:3 竖版海报卡（对应参考图 1） ---------- */
+.vod-card {
+  gap: 8px;
+}
+
+.vod-card .poster {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme='dark'] .vod-card .poster {
+  background: #14171f;
+  border-color: rgba(255, 255, 255, 0.065);
+}
+
+.poster-top-badge {
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  backdrop-filter: blur(8px);
+}
+
+.poster-top-badge.quality {
+  background: rgba(12, 14, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f3f5f9;
+  box-shadow: none;
+}
+
+.poster-top-badge.cinema-multi {
+  background: rgba(12, 14, 20, 0.78);
+  border: 1px solid rgba(214, 168, 110, 0.36);
+  color: var(--cinema-gold);
+}
+
+.poster-score-pill {
+  background: rgba(12, 14, 20, 0.74);
+  color: var(--cinema-gold);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.vod-card-body {
+  padding: 0 2px;
+  gap: 2px;
+}
+
+.vod-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.vod-card-site {
+  font-size: 11.5px;
+  color: var(--text-3);
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+/* ---------- 搜索进度条（5 源渐进就绪） ---------- */
+.search-status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.search-status-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-status-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.search-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--cinema-gold-soft);
+  border: 1px solid var(--cinema-gold-border);
+  color: var(--cinema-gold);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.search-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.search-progress-track > span {
+  display: block;
+  height: 100%;
+  background: var(--cinema-gold);
+  transition: width 260ms var(--ease);
+}
+
+/* ---------- 详情页：影院编辑风 Hero + 下划线标签 + 剧集列表卡（对应参考图 2） ---------- */
+.cinema-detail-hero.detail-hero-ambient {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: 290px;
+  padding: 28px 32px;
+  border-radius: 18px;
+  background: #0e1015;
+}
+
+:root[data-theme='light'] .cinema-detail-hero.detail-hero-ambient {
+  background: #f2f4f8;
+}
+
+.cinema-detail-hero .detail-hero-bg {
+  inset: 0;
+  left: 25%;
+  filter: blur(2px) saturate(1.06);
+  opacity: 0.42;
+  transform: scale(1.04);
+}
+
+:root[data-theme='dark'] .cinema-detail-hero .detail-hero-bg {
+  opacity: 0.56;
+}
+
+.cinema-detail-hero .detail-hero-scrim {
+  background:
+    linear-gradient(90deg, rgba(242, 244, 248, 0.98) 0%, rgba(242, 244, 248, 0.9) 46%, rgba(242, 244, 248, 0.48) 100%);
+}
+
+:root[data-theme='dark'] .cinema-detail-hero .detail-hero-scrim {
+  background:
+    linear-gradient(90deg, #0d0f14 0%, #0d0f14 38%, rgba(13, 15, 20, 0.78) 62%, rgba(13, 15, 20, 0.28) 100%),
+    linear-gradient(180deg, rgba(13, 15, 20, 0.14) 0%, rgba(13, 15, 20, 0.85) 100%);
+}
+
+.cinema-back-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  min-width: 0;
+}
+
+.cinema-back-row > .text-3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cinema-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(128, 136, 152, 0.14);
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+
+.cinema-detail-hero .detail-crew {
+  margin-top: 6px;
+}
+
+.cinema-detail-hero .detail-crew > div {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cinema-back-link:hover {
+  background: rgba(128, 136, 152, 0.22);
+  color: var(--text);
+}
+
+.cinema-detail-hero .detail-info {
+  flex: 1;
+  min-width: 0;
+  max-width: 680px;
+}
+
+.cinema-detail-hero .detail-title {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  margin: 0 0 10px;
+}
+
+.cinema-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  margin-bottom: 12px;
+}
+
+.cinema-qual-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+:root[data-theme='light'] .cinema-qual-badge {
+  background: rgba(15, 18, 25, 0.07);
+}
+
+.cinema-detail-poster.poster-detail {
+  width: 146px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.detail-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.detail-tabs-left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.detail-tabs-left::-webkit-scrollbar {
+  display: none;
+}
+
+.detail-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms var(--ease);
+}
+
+.detail-tab-btn:hover {
+  color: var(--text);
+}
+
+.detail-tab-btn.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.detail-tab-btn.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.detail-tab-count {
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-tabs-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding-bottom: 8px;
+}
+
+.view-toggle-group {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+}
+
+.view-toggle-btn {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.view-toggle-btn.active {
+  background: var(--bg-3);
+  color: var(--text);
+}
+
+/* 剧集列表卡片（对应参考图 2 的 E01 / E02 / E03 暖金高亮卡） */
+.episode-list-cinema {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-row-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  text-decoration: none;
+  color: var(--text);
+  transition: background 150ms var(--ease), border-color 150ms var(--ease), transform 150ms var(--ease);
+}
+
+.ep-row-card:hover {
+  background: var(--bg-2);
+  border-color: var(--border-strong);
+}
+
+.ep-row-card.is-watched {
+  background: var(--cinema-gold-soft);
+  border-color: var(--cinema-gold-border);
+}
+
+.ep-row-idx {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  min-width: 34px;
+  flex-shrink: 0;
+}
+
+.ep-row-card.is-watched .ep-row-idx {
+  color: var(--cinema-gold);
+}
+
+.ep-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ep-row-sub {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.ep-row-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-3);
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.ep-row-badge.is-active {
+  background: rgba(214, 168, 110, 0.18);
+  border: 1px solid var(--cinema-gold-border);
+  color: var(--cinema-gold);
+}
+
+.ep-row-play {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(128, 136, 152, 0.12);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.episode.is-watched {
+  border-color: var(--cinema-gold-border) !important;
+  background: var(--cinema-gold-soft) !important;
+  color: var(--cinema-gold) !important;
+}
+
+/* ---------- 播放页：2 栏影院结构 + 右侧竖向剧集卡（对应参考图 3） ---------- */
+.cinema-player-page {
+  padding-top: 16px;
+}
+
+.cinema-player-page .player-layout {
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  align-items: start;
+}
+
+.cinema-player-page .player-layout.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cinema-player-page .player-stage {
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.cinema-player-info-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cinema-player-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.cinema-player-back {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cinema-player-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.cinema-player-ep-title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cinema-player-vod-name {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.cinema-player-ep-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.cinema-player-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cinema-player-synopsis {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cinema-player-side.player-side {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 108px);
+}
+
+.player-side-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.player-line-select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+}
+
+.player-line-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
+
+.player-side-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.player-side-tab {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.player-side-tab.active {
+  background: var(--bg-3);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.player-side-ranges {
+  flex-shrink: 0;
+}
+
+.player-ep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.player-ep-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.player-ep-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.player-ep-card.active {
+  background: var(--cinema-gold-soft);
+  border-color: var(--cinema-gold-border);
+}
+
+.player-ep-card-idx {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(128, 136, 152, 0.12);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.player-ep-card.active .player-ep-card-idx {
+  background: rgba(214, 168, 110, 0.2);
+  color: var(--cinema-gold);
+}
+
+.player-ep-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.player-ep-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.player-ep-card-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.player-ep-card-sub.is-playing {
+  color: var(--cinema-gold);
+  font-weight: 600;
+}
+
+.player-ep-playing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cinema-gold);
+  box-shadow: 0 0 0 3px rgba(214, 168, 110, 0.22);
+  flex-shrink: 0;
+}
+
+/* ---------- 手机端（<= 768px）影院风精细适配 ---------- */
+@media (max-width: 768px) {
+  .topbar {
+    height: 52px;
+    padding: 0 10px !important;
+    gap: 8px;
+  }
+  .topbar-brand-name {
+    display: none;
+  }
+  .topbar-nav-pill {
+    display: none !important;
+  }
+  .hide-mobile {
+    display: none !important;
+  }
+  .topbar-right {
+    flex: 1;
+    min-width: 0;
+    gap: 4px;
+  }
+  .topbar .search-box,
+  .topbar .search-box:focus-within {
+    flex: 1;
+    width: auto !important;
+    min-width: 0;
+  }
+  .topbar .search-box input {
+    height: 35px;
+    padding: 0 54px 0 30px;
+    font-size: 13px;
+  }
+  .topbar-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .bili-channel-bar {
+    display: flex;
+    padding: 4px 6px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+  }
+  .bili-tabs {
+    width: 100%;
+    display: flex;
+    gap: 4px;
+  }
+  .bili-tab {
+    flex: 1;
+    justify-content: center;
+    height: 31px;
+    border-radius: 9px;
+    font-size: 12.5px;
+  }
+  :root[data-theme='dark'] .bili-tab.active {
+    background: #252935;
+    color: #fff;
+  }
+
+  /* 手机端 Hero 卡片 */
+  .cinema-hero.bili-spotlight {
+    min-height: 218px;
+    border-radius: 16px;
+    margin-bottom: 14px;
+  }
+  .cinema-hero .bili-spotlight-bg {
+    left: 0;
+    background-position: center 20%;
+    opacity: 0.72;
+  }
+  .cinema-hero .bili-spotlight-scrim {
+    background:
+      linear-gradient(180deg, rgba(11, 12, 16, 0.16) 0%, rgba(11, 12, 16, 0.62) 48%, #0b0c10 100%);
+  }
+  .cinema-hero .bili-spotlight-inner {
+    min-height: 218px;
+    padding: 16px 16px 14px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .cinema-hero .bili-spotlight-title {
+    font-size: 22px;
+  }
+  .cinema-hero .bili-spotlight-meta {
+    font-size: 12px;
+  }
+  .cinema-hero .btn-cinema-primary,
+  .cinema-hero .spotlight-ghost {
+    height: 34px;
+    padding: 0 13px;
+    font-size: 12.5px;
+  }
+  .cinema-hero .spotlight-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .spotlight-dots {
+    align-self: flex-start;
+  }
+
+  /* 手机端分类条 */
+  .cinema-cat-strip {
+    margin-bottom: 16px;
+  }
+  .cinema-cat-pill {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  /* 手机端继续观看：横向滑动 16:9 宽卡 */
+  .cinema-continue-row.continue-row {
+    display: flex;
+    overflow-x: auto;
+    gap: 12px;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cinema-continue-row.continue-row::-webkit-scrollbar {
+    display: none;
+  }
+  .cinema-continue-card.continue-card {
+    flex: 0 0 218px;
+    min-width: 218px;
+  }
+
+  /* 手机端详情页 Hero */
+  .cinema-detail-hero.detail-hero-ambient {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 14px;
+    min-height: auto;
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .cinema-detail-hero .detail-hero-bg {
+    left: 0;
+    opacity: 0.36;
+  }
+  .cinema-detail-hero .detail-title {
+    font-size: 22px;
+  }
+  .cinema-detail-poster.poster-detail {
+    display: none;
+  }
+  .detail-tabs-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* 手机端播放页 */
+  .cinema-player-page .player-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .cinema-player-ep-title {
+    font-size: 16px;
+  }
+  .cinema-player-side.player-side {
+    max-height: none;
+    padding: 12px;
+  }
+  .player-ep-list {
+    max-height: 340px;
+  }
+
+  /* 手机端底部导航栏 */
+  :root[data-theme='dark'] .sidebar,
+  :root[data-theme='dark'] .sidebar.collapsed {
+    background: rgba(11, 12, 16, 0.96) !important;
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+  .sidebar .nav-item.active,
+  .sidebar .nav-item.active .nav-icon {
+    color: var(--cinema-gold) !important;
+  }
+}
+
+@media (max-width: 1120px) and (min-width: 769px) {
+  .cinema-continue-row.continue-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cinema-player-page .player-layout {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+}

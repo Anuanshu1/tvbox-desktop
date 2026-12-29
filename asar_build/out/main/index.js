@@ -607,7 +607,7 @@ const DEFAULT_SETTINGS = {
   concurrency: 8,
   timeout: 20,
   userAgent: DEFAULT_UA,
-  accent: "#FB7299",
+  accent: "#D6A86E",
   density: "compact",
   sidebarCollapsed: false,
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
@@ -635,9 +635,11 @@ const DEFAULT_SETTINGS = {
 };
 async function getSettings() {
   const stored = await readStore(NAME$2, {});
+  const migratedAccent = !stored.uiV3AccentMigrated && String(stored.accent || "").toUpperCase() === "#FB7299" ? DEFAULT_SETTINGS.accent : stored.accent;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    ...migratedAccent ? { accent: migratedAccent } : {},
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...stored.externalPlayer ?? {} },
     window: { ...DEFAULT_SETTINGS.window, ...stored.window ?? {} },
     ai: { ...DEFAULT_SETTINGS.ai, ...stored.ai ?? {} },
@@ -650,6 +652,7 @@ async function saveSettings(patch) {
   const next = {
     ...cur,
     ...patch,
+    ...patch && "accent" in patch ? { uiV3AccentMigrated: true } : {},
     ...patch?.webdav ? { webdav: { ...cur.webdav, ...patch.webdav } } : {},
     ...patch?.proxy ? { proxy: normalizeProxySetting({ ...cur.proxy, ...patch.proxy }) } : {}
   };
@@ -1311,7 +1314,23 @@ async function detailCms(site, vodId) {
   const s = (v) => v === void 0 || v === null ? "" : String(v);
   return {
     ...base,
-    vod_content: s(raw.vod_content ?? raw.vod_blurb ?? "").replace(/<[^>]+>/g, "").trim(),
+    vod_content: s(raw.vod_content ?? raw.vod_blurb ?? "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&ldquo;|&rdquo;/gi, '"')
+      .replace(/&mdash;/gi, "—")
+      .replace(/&hellip;/gi, "…")
+      .replace(/&#(\d+);/g, (_, n) => {
+        const c = Number(n);
+        return c >= 32 && c <= 65535 ? String.fromCharCode(c) : " ";
+      })
+      .replace(/\s+/g, " ")
+      .trim(),
     lines: parseLines(s(raw.vod_play_from), s(raw.vod_play_url), s(raw.vod_play_note))
   };
 }
@@ -5358,13 +5377,13 @@ let lastDesktopBounds = { width: 1440, height: 900 };
 function applyWindowThemeOverlay(win, themePref) {
   if (!win || win.isDestroyed()) return;
   const isLight = themePref === "light" || (themePref === "system" && !electron.nativeTheme.shouldUseDarkColors);
-  const bg = isLight ? "#ffffff" : "#0f1117";
-  const barBg = isLight ? "#ffffff" : "#12151c";
+  const bg = isLight ? "#f6f7f9" : "#0b0c10";
+  const barBg = isLight ? "#ffffff" : "#0e1015";
   const sym = isLight ? "#18191c" : "#cbd5e1";
   try {
     win.setBackgroundColor(bg);
     if (typeof win.setTitleBarOverlay === "function") {
-      win.setTitleBarOverlay({ color: barBg, symbolColor: sym, height: 48 });
+      win.setTitleBarOverlay({ color: barBg, symbolColor: sym, height: 52 });
     }
   } catch {
   }
@@ -5383,14 +5402,14 @@ async function createWindow() {
     minWidth: 360,
     minHeight: 560,
     show: false,
-    backgroundColor: isLightTheme ? "#ffffff" : "#0f1117",
+    backgroundColor: isLightTheme ? "#f6f7f9" : "#0b0c10",
     autoHideMenuBar: true,
     ...isWin ? {
       titleBarStyle: "hidden",
       titleBarOverlay: {
-        color: isLightTheme ? "#ffffff" : "#12151c",
+        color: isLightTheme ? "#ffffff" : "#0e1015",
         symbolColor: isLightTheme ? "#18191c" : "#cbd5e1",
-        height: 48
+        height: 52
       }
     } : {},
     webPreferences: {

@@ -11,7 +11,7 @@ $KEYSTORE_CANDIDATES = @(
 )
 $KEYSTORE = ($KEYSTORE_CANDIDATES | Where-Object { Test-Path $_ } | Select-Object -First 1)
 if (-not $KEYSTORE) { $KEYSTORE = Join-Path $RepoRoot "tvbox-android.jks" }
-$APP_VER = (Get-Content (Join-Path $RepoRoot "asar_build\package.json") | ConvertFrom-Json).version
+$APP_VER = (Get-Content -Encoding UTF8 -Raw (Join-Path $RepoRoot "asar_build\package.json") | ConvertFrom-Json).version
 $OUT_DESKTOP = "C:\Users\atri\Desktop\TVBox-v$APP_VER.apk"
 $OUT_APPDIR = "D:\TVBox Desktop\TVBox-v$APP_VER.apk"
 

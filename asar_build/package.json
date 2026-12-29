@@ -1,7 +1,7 @@
 {
   "name": "tvbox-desktop",
-  "version": "1.2.3",
-  "description": "TVBox Desktop - 哔哩风高颜值影视聚合客户端",
+  "version": "1.3.0",
+  "description": "TVBox - 影院级极简影视聚合客户端",
   "main": "./out/main/index.js",
   "license": "MIT",
   "private": true,

@@ -66,6 +66,8 @@ assert(ren.includes('tvbox:ad-filtered'), 'missing runtime ad filter event');
 assert(ren.includes('HIGH_QUALITY_SITES'), 'missing quality-aware source scoring');
 assert(ren.includes('WM_PRESETS') && ren.includes('tvbox-wm-layer'), 'missing watermark blur mask');
 assert(ren.includes('settings-advanced'), 'missing collapsible advanced settings');
+assert(ren.includes('topbar-nav-pill') && ren.includes('cinema-hero'), 'missing v1.3.0 editorial cinema UI');
+assert(ren.includes('readyThreshold') && ren.includes('searchOrderRef'), 'missing 5-source progressive non-blocking search');
 assert(!ren.includes('点击切换画质增强'), 'duplicate enhance selector on resolution badge must stay removed');
 assert(!ren.includes('tvbox-in-vol-gain'), 'duplicate volume gain select on bar must stay removed');
 const css = fs.readFileSync(path.join(ROOT, 'asar_build/out/renderer/assets/index-Bif4ebnn.css'), 'utf8');
