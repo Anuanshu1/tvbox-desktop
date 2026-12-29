@@ -17836,6 +17836,23 @@ function ConfirmModal() {
     ] })
   ] }) });
 }
+function getRecentSearches() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("tvbox-recent-searches") || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string" && x.trim()).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+function pushRecentSearch(wd) {
+  const k = String(wd || "").trim();
+  if (!k) return;
+  try {
+    const prev = getRecentSearches().filter((x) => x !== k);
+    localStorage.setItem("tvbox-recent-searches", JSON.stringify([k, ...prev].slice(0, 8)));
+  } catch {
+  }
+}
 function TopBar() {
   const navigate = useNavigate();
   const location2 = useLocation();
@@ -17846,7 +17863,11 @@ function TopBar() {
   const syncAll = useApp((s2) => s2.syncAll);
   const syncing = useApp((s2) => s2.syncing);
   const [keyword, setKeyword] = reactExports.useState("");
-  const [isMobileWin, setIsMobileWin] = reactExports.useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
+  const [cmdOpen, setCmdOpen] = reactExports.useState(false);
+  const [menuOpen, setMenuOpen] = reactExports.useState(false);
+  const [recents, setRecents] = reactExports.useState(() => getRecentSearches());
+  const cmdInputRef = reactExports.useRef(null);
+  const menuRef = reactExports.useRef(null);
   const lastWdRef = reactExports.useRef("");
   const busy = Object.keys(syncing).length > 0;
   const resolvedTheme = resolveThemeMode(settings?.theme || "dark");
@@ -17858,14 +17879,7 @@ function TopBar() {
   const isBrowse = (location2.pathname === "/" && tabParam === "browse" && !wdInUrl) || location2.pathname === "/search";
   const isLive = (location2.pathname === "/" && tabParam === "live" && !wdInUrl) || location2.pathname === "/live";
   const isLibrary = location2.pathname === "/library";
-  const isLocal = location2.pathname === "/local";
-  const isSites = location2.pathname === "/sites";
   const isSettings = location2.pathname === "/settings";
-  reactExports.useEffect(() => {
-    const onResize = () => setIsMobileWin(window.innerWidth <= 768);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
   reactExports.useEffect(() => {
     const wd = new URLSearchParams(location2.search).get("wd") ?? "";
     if (wd && wd !== lastWdRef.current) {
@@ -17876,38 +17890,187 @@ function TopBar() {
       setKeyword("");
     }
   }, [location2.pathname, location2.search]);
-  function submit() {
-    const wd = keyword.trim();
+  reactExports.useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setMenuOpen(false);
+        setRecents(getRecentSearches());
+        setCmdOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setCmdOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  reactExports.useEffect(() => {
+    if (cmdOpen) {
+      const t = setTimeout(() => cmdInputRef.current?.focus(), 30);
+      return () => clearTimeout(t);
+    }
+  }, [cmdOpen]);
+  reactExports.useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [menuOpen]);
+  function submit(overrideWd) {
+    const wd = String(overrideWd !== void 0 ? overrideWd : keyword).trim();
     if (!wd) return;
+    pushRecentSearch(wd);
+    setRecents(getRecentSearches());
     lastWdRef.current = wd;
+    setKeyword(wd);
+    setCmdOpen(false);
     navigate(`/?tab=search&wd=${encodeURIComponent(wd)}`);
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "topbar", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/", className: "topbar-brand", title: `TVBox v${info2?.version ?? "1.3.0"}`, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-mark", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "tvboxMark", size: 19, strokeWidth: 1.8 }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-name", children: "TVBox" })
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "topbar", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/", className: "topbar-brand", title: `TVBox v${info2?.version ?? "1.3.1"}`, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-mark", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "tvboxMark", size: 19, strokeWidth: 1.8 }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-name", children: "TVBox" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "topbar-nav-pill", "aria-label": "主导航", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/", className: `topbar-pill-item${isDiscover ? " active" : ""}`, children: "发现" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=browse", className: `topbar-pill-item${isBrowse ? " active" : ""}`, children: "分类" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=live", className: `topbar-pill-item${isLive ? " active" : ""}`, children: "直播" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/library", className: `topbar-pill-item${isLibrary ? " active" : ""}`, children: "片单" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "topbar-right", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "search-box mobile-search-box", onSubmit: (e) => {
+          e.preventDefault();
+          submit();
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "search-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 14 }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "input",
+            {
+              type: "text",
+              inputMode: "search",
+              enterKeyHint: "search",
+              name: "search",
+              autoComplete: "off",
+              spellCheck: false,
+              value: keyword,
+              placeholder: "搜索影片、剧集…",
+              onChange: (e) => setKeyword(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === "Enter" && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  submit();
+                }
+              }
+            }
+          ),
+          keyword ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "search-clear-btn", title: "清空", onClick: () => setKeyword(""), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 13 }) }) : null
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            className: "topbar-icon-btn hide-mobile",
+            title: "全局搜索 (Ctrl+K)",
+            onClick: () => {
+              setMenuOpen(false);
+              setRecents(getRecentSearches());
+              setCmdOpen(true);
+            },
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 17 })
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "topbar-menu-wrap hide-mobile", ref: menuRef, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              className: `topbar-icon-btn${menuOpen ? " active" : ""}`,
+              title: "影视源、本地与主题",
+              onClick: () => setMenuOpen((v) => !v),
+              children: [
+                busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "layers", size: 17 }),
+                enabledSites > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-icon-dot" }) : null
+              ]
+            }
+          ),
+          menuOpen ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "topbar-popover", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/sites", className: "popover-item", onClick: () => setMenuOpen(false), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "layers", size: 15 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow", children: "影视源管理" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "popover-meta", children: `${enabledSites} 源` })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/local", className: "popover-item", onClick: () => setMenuOpen(false), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "folder", size: 15 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow", children: "本地视频" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "popover-item", disabled: busy, onClick: () => {
+              setMenuOpen(false);
+              void syncAll();
+            }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 15 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow", children: busy ? "正在同步源…" : "同步全部配置源" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "popover-sep" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "popover-item", onClick: () => {
+              void updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" });
+              setMenuOpen(false);
+            }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 15 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow", children: resolvedTheme === "dark" ? "切换浅色模式" : "切换暗夜影院" })
+            ] })
+          ] }) : null
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Link,
+          {
+            to: "/settings",
+            className: `topbar-icon-btn hide-mobile${isSettings ? " active" : ""}`,
+            title: `设置 · v${info2?.version ?? "1.3.1"}`,
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "settings", size: 17 })
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            className: "topbar-icon-btn show-mobile-only",
+            onClick: () => void updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
+            title: resolvedTheme === "dark" ? "浅色模式" : "暗夜模式",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 16 })
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            className: "topbar-icon-btn show-mobile-only",
+            disabled: busy,
+            onClick: () => void syncAll(),
+            title: "同步配置源",
+            children: busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 15 })
+          }
+        )
+      ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "topbar-nav-pill", "aria-label": "主导航", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/", className: `topbar-pill-item${isDiscover ? " active" : ""}`, children: "发现" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=browse", className: `topbar-pill-item${isBrowse ? " active" : ""}`, children: "分类" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=live", className: `topbar-pill-item${isLive ? " active" : ""}`, children: "直播" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/library", className: `topbar-pill-item${isLibrary ? " active" : ""}`, children: "片单" })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "topbar-right", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "search-box", onSubmit: (e) => {
+    cmdOpen ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cmd-overlay", onClick: () => setCmdOpen(false), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-modal", onClick: (e) => e.stopPropagation(), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "cmd-input-row", onSubmit: (e) => {
         e.preventDefault();
         submit();
       }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "search-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 14 }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 17 }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
-            type: "search",
-            name: "search",
+            ref: cmdInputRef,
+            type: "text",
             autoComplete: "off",
             spellCheck: false,
             value: keyword,
-            placeholder: isMobileWin ? "搜索影片、剧集…" : "搜索影片、剧集…",
+            placeholder: "搜索电影、剧集、动漫、综艺，回车立即聚合搜索…",
             onChange: (e) => setKeyword(e.target.value),
             onKeyDown: (e) => {
               if (e.key === "Enter" && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
@@ -17917,67 +18080,27 @@ function TopBar() {
             }
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
-          {
-            type: "submit",
-            className: "search-submit-btn",
-            children: "搜索"
-          }
-        )
+        keyword ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-clear", onClick: () => setKeyword(""), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 14 }) }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "cmd-kbd", children: "ESC" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Link,
-        {
-          to: "/local",
-          className: `topbar-icon-btn hide-mobile${isLocal ? " active" : ""}`,
-          title: "本地视频",
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "folder", size: 16 })
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        Link,
-        {
-          to: "/sites",
-          className: `topbar-icon-btn hide-mobile${isSites ? " active" : ""}`,
-          title: `影视源（已启用 ${enabledSites} 个）`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "layers", size: 16 }),
-            enabledSites > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-icon-dot" }) : null
-          ]
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          className: "topbar-icon-btn",
-          onClick: () => void updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
-          title: resolvedTheme === "dark" ? "切换为清新日间模式" : "切换为暗夜影院模式",
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 16 })
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          className: "topbar-icon-btn",
-          disabled: busy,
-          onClick: () => void syncAll(),
-          title: "同步所有已启用的配置源",
-          children: busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 15 })
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Link,
-        {
-          to: "/settings",
-          className: `topbar-icon-btn hide-mobile${isSettings ? " active" : ""}`,
-          title: `设置 · v${info2?.version ?? "1.3.0"}`,
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "settings", size: 16 })
-        }
-      )
-    ] })
+      recents.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-section", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-section-head", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "最近搜索" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-link-btn", onClick: () => {
+            try {
+              localStorage.removeItem("tvbox-recent-searches");
+            } catch {
+            }
+            setRecents([]);
+          }, children: "清空" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cmd-chips", children: recents.map((r) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-chip", onClick: () => submit(r), children: r }, r)) })
+      ] }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-footer", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "回车搜索 · 满 5 源即刻可点击" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Ctrl + K" })
+      ] })
+    ] }) }) : null
   ] });
 }
 const ICON = {
@@ -18143,7 +18266,9 @@ function VodCard({
   const altCount = vod.allSiteKeys?.length ?? 1;
   const qTag = qualityTagOf(vod.vod_remarks);
   const score = vod.vod_score && Number(vod.vod_score) > 0 ? Number(vod.vod_score).toFixed(1) : "";
-  const subParts = [vod.type_name || vod.vod_year, vod.vod_remarks || vod.siteName].filter(Boolean);
+  const kind = vod.type_name || inferMediaKind(vod);
+  const rem = cleanRemarks(vod.vod_remarks);
+  const subParts = [kind, rem || vod.vod_year].filter(Boolean);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "vod-card", to: target, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: vod.vod_pic, srcs: vod.altPics, name: vod.vod_name, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay-top", children: [
@@ -18161,7 +18286,7 @@ function VodCard({
     ] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-title", title: vod.vod_name, children: vod.vod_name }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site", title: (vod.alternatives ?? []).map((a2) => a2.siteName).join("、") || vod.siteName, children: subParts.slice(0, 2).join(" · ") || vod.siteName })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site", children: subParts.slice(0, 2).join(" · ") || "精选" })
     ] })
   ] });
 }
@@ -18197,6 +18322,39 @@ function cleanVodText(raw) {
     .replace(/\s+/g, " ")
     .trim();
 }
+function inferMediaKind(vod) {
+  const name = String(vod?.vod_name || vod?.name || "");
+  const type = String(vod?.type_name || "");
+  const rem = String(vod?.vod_remarks || vod?.remarks || "");
+  const all = `${type} ${rem} ${name}`;
+  if (/短剧|微剧/.test(all)) return "短剧";
+  if (/综艺|真人秀|脱口秀|晚会/.test(all)) return "综艺";
+  if (/动漫|动画|番剧/.test(all)) return "动漫";
+  if (/纪录|记录|纪实/.test(all)) return "纪录片";
+  if (/剧|第\s*\d+\s*[季集]|更新至|全\s*\d+\s*集|连载|完结|EP?\d+/i.test(all)) return "剧集";
+  return "电影";
+}
+function cleanRemarks(raw) {
+  const s2 = String(raw || "")
+    .replace(/\b(?:BD|HD|TC|TS|CAM|DVD|WEB-?DL|HDRip|BluRay)\d{3,4}P?\b/gi, "")
+    .replace(/(?:中英双字|中字无删减|抢先版|尝鲜版|国语中字|粤语中字)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s2 || String(raw || "").trim();
+}
+function formatRemainText(item) {
+  const ep = item?.epName || `第 ${(item?.epIndex ?? 0) + 1} 集`;
+  const pos = Number(item?.position) || 0;
+  const dur = Number(item?.duration) || 0;
+  if (dur > 60 && pos >= 0) {
+    const pct = pos / dur;
+    if (pct >= 0.94) return `${ep} · 已看完`;
+    const leftMin = Math.max(1, Math.round((dur - pos) / 60));
+    return `${ep} · 剩 ${leftMin} 分钟`;
+  }
+  if (pos >= 5) return `${ep} · 看到 ${formatClock(pos)}`;
+  return `${ep} · ${relativeTime(item?.updatedAt)}`;
+}
 function normalizeLibTitle(name) {
   const key = String(name || "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
   return key || String(name || "").trim().toLowerCase();
@@ -18216,6 +18374,8 @@ function HomeSpotlight({ sections }) {
   const favorites = useApp((s2) => s2.favorites);
   const toggleFavorite = useApp((s2) => s2.toggleFavorite);
   const history = useApp((s2) => s2.history);
+  const details = useApp((s2) => s2.details);
+  const loadDetail = useApp((s2) => s2.loadDetail);
   const picks = reactExports.useMemo(() => {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
@@ -18233,38 +18393,51 @@ function HomeSpotlight({ sections }) {
   const [favBusy, setFavBusy] = reactExports.useState(false);
   reactExports.useEffect(() => {
     if (picks.length <= 1) return;
-    const t = window.setInterval(() => setIdx((n2) => (n2 + 1) % picks.length), 7e3);
+    const t = window.setInterval(() => setIdx((n2) => (n2 + 1) % picks.length), 7500);
     return () => window.clearInterval(t);
   }, [picks.length]);
-  if (!picks.length) return null;
-  const active = picks[idx % picks.length];
+  const active = picks.length ? picks[idx % picks.length] : null;
+  const activeDetailKey = active ? detailKey(active.siteKey, active.vod_id) : "";
+  const activeDetail = activeDetailKey ? details[activeDetailKey] : null;
+  reactExports.useEffect(() => {
+    if (!active || activeDetail) return;
+    void loadDetail(active.siteKey, active.vod_id).catch(() => void 0);
+  }, [active?.siteKey, active?.vod_id, activeDetail, loadDetail]);
+  if (!active) return null;
   const detailTo = `/detail/${encodeURIComponent(active.siteKey)}/${encodeURIComponent(active.vod_id)}`;
   const histMatch = history.find((g) => g.key === normalizeLibTitle(active.vod_name))?.items?.[0];
   const playTo = histMatch ? `/play/${encodeURIComponent(histMatch.siteKey)}/${encodeURIComponent(histMatch.vodId)}/${histMatch.lineIndex}/${histMatch.epIndex}` : `/play/${encodeURIComponent(active.siteKey)}/${encodeURIComponent(active.vod_id)}/0/0`;
   const isFav = favorites.some((f2) => libraryKey(f2.siteKey, f2.vodId) === libraryKey(active.siteKey, active.vod_id));
-  const metaItems = [active.vod_year, active.vod_remarks, active.type_name || active.sectionTitle, active.siteName].filter(Boolean);
+  const kind = inferMediaKind(activeDetail || active);
+  const yr = activeDetail?.vod_year || active.vod_year;
+  const area = activeDetail?.vod_area || active.vod_area;
+  const rem = cleanRemarks(activeDetail?.vod_remarks || active.vod_remarks);
+  const rawScore = activeDetail?.vod_score || active.vod_score;
+  const score = rawScore && Number(rawScore) > 0 ? Number(rawScore).toFixed(1) : "";
+  const synopsis = cleanVodText(activeDetail?.vod_content || "");
+  const metaItems = [yr, area, activeDetail?.type_name || active.type_name || kind, rem].filter(Boolean);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight cinema-hero", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-blur", style: { backgroundImage: `url("${active.vod_pic}")` } }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-bg", style: { backgroundImage: `url("${active.vod_pic}")` } }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-scrim" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-inner", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-info", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-kicker", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spotlight-pill", children: active.sectionTitle ? `今日精选 · ${active.sectionTitle}` : "今日精选" })
-        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-kicker", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spotlight-pill", children: `今日精选 · ${kind}` }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "bili-spotlight-title", children: active.vod_name }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-meta", children: [
           metaItems.map((m, mi) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
             mi > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "meta-dot", children: "·" }) : null,
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m })
           ] }, `${m}-${mi}`)),
-          active.vod_score && Number(active.vod_score) > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
+          score ? /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
             metaItems.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "meta-dot", children: "·" }) : null,
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "spotlight-score", children: [
               "★ ",
-              Number(active.vod_score).toFixed(1)
+              score
             ] })
           ] }) : null
         ] }),
+        synopsis ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "bili-spotlight-desc", children: synopsis }) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-actions", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: playTo, className: "btn btn-cinema-primary spotlight-cta", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 14 }),
@@ -18448,26 +18621,24 @@ function Home({ initialTab = "recommend" }) {
       history.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-section-head", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: "继续观看" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { to: "/library", children: "查看全部" }) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { className: "cinema-more-link", to: "/library", children: "查看全部" }) })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-row cinema-continue-row", children: history.slice(0, 8).map((group) => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-row cinema-continue-row", children: history.slice(0, 4).map((group) => {
           const item = group.items[0];
           const pct = watchPercent(item);
+          const pic = item.pic ?? group.pic;
           const to = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`;
           return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-card cinema-continue-card", to, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-poster cinema-continue-thumb", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: item.pic ?? group.pic, name: group.name }),
+              pic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-bg", style: { backgroundImage: `url("${pic}")` } }) : null,
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-inset", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "continue-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 16 }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-bar cinema-thumb-bar", title: pct !== null ? `已看 ${pct}%` : "继续观看", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(4, pct) : 12}%` } }) })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-grad" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-bar cinema-thumb-bar", title: pct !== null ? `已看 ${pct}%` : "继续观看", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(5, pct) : 14}%` } }) })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-body", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-title truncate", title: group.name, children: group.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-sub truncate", children: [
-                item.epName || `第 ${item.epIndex + 1} 集`,
-                item.position >= 5 ? ` · ${formatClock(item.position)}` : "",
-                " · ",
-                relativeTime(item.updatedAt)
-              ] })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-sub truncate", children: formatRemainText(item) })
             ] })
           ] }, group.key);
         }) })
@@ -18550,9 +18721,18 @@ function Search({ embedded = false, onBackRecommend } = {}) {
   const clearBrowse = useApp((s2) => s2.clearBrowse);
   const filterCommentary = useApp((s2) => s2.settings?.filterCommentary ?? true);
   const updateSettings = useApp((s2) => s2.updateSettings);
+  const favorites = useApp((s2) => s2.favorites);
+  const toggleFavorite = useApp((s2) => s2.toggleFavorite);
   const wdParam = params.get("wd") ?? "";
   const [siteFilter, setSiteFilter] = reactExports.useState(null);
+  const [kindFilter, setKindFilter] = reactExports.useState("all");
+  const [inlineKw, setInlineKw] = reactExports.useState(wdParam);
+  const [topFavBusy, setTopFavBusy] = reactExports.useState(false);
   const lastRun = reactExports.useRef("");
+  reactExports.useEffect(() => {
+    setInlineKw(wdParam);
+    setKindFilter("all");
+  }, [wdParam]);
   const usable = reactExports.useMemo(
     () => sites.filter((s2) => s2.enabled && s2.searchable && !s2.unsupported),
     [sites]
@@ -18660,8 +18840,46 @@ function Search({ embedded = false, onBackRecommend } = {}) {
     };
     setSortBoostTick((n2) => n2 + 1);
   }, [search.wd]);
-  const visible = siteFilter ? merged.filter((v) => v.allSiteKeys.includes(siteFilter)) : merged;
+  const kindBuckets = reactExports.useMemo(() => {
+    if (isBrowsing) return { all: merged.length, series: 0, movie: 0, other: 0 };
+    let series = 0;
+    let movie = 0;
+    let other = 0;
+    for (const v of merged) {
+      const k = inferMediaKind(v);
+      if (k === "剧集" || k === "短剧") series++;
+      else if (k === "电影") movie++;
+      else other++;
+    }
+    return { all: merged.length, series, movie, other };
+  }, [merged, isBrowsing]);
+  const visible = reactExports.useMemo(() => {
+    let list = siteFilter ? merged.filter((v) => v.allSiteKeys.includes(siteFilter)) : merged;
+    if (!isBrowsing && kindFilter !== "all") {
+      list = list.filter((v) => {
+        const k = inferMediaKind(v);
+        if (kindFilter === "series") return k === "剧集" || k === "短剧";
+        if (kindFilter === "movie") return k === "电影";
+        return k !== "剧集" && k !== "短剧" && k !== "电影";
+      });
+    }
+    return list;
+  }, [merged, siteFilter, isBrowsing, kindFilter]);
+  const busy = isBrowsing ? browse.running : search.running;
+  const showSkeletons = isBrowsing ? busy || browse.loadingMore : !searchReady;
   const pagedVisible = isBrowsing ? visible.slice(0, BROWSE_PAGE_SIZE) : visible;
+  const showTopSplit = !isBrowsing && !showSkeletons && siteFilter === null && pagedVisible.length >= 2;
+  const topHit = showTopSplit ? pagedVisible[0] : null;
+  const sideHits = showTopSplit ? pagedVisible.slice(1, 5) : [];
+  const restHits = showTopSplit ? pagedVisible.slice(5) : pagedVisible;
+  const topHitFav = topHit ? favorites.some((f2) => libraryKey(f2.siteKey, f2.vodId) === libraryKey(topHit.siteKey, topHit.vod_id)) : false;
+  const submitInlineSearch = (e) => {
+    e.preventDefault();
+    const next = inlineKw.trim();
+    if (!next) return;
+    pushRecentSearch(next);
+    setParams({ tab: "search", wd: next }, { replace: false });
+  };
   const okSites = source.filter((r) => r.ok);
   const failedSites = source.filter((r) => !r.ok);
   const hitCount = okSites.reduce((sum, r) => sum + r.list.length, 0);
@@ -18682,33 +18900,52 @@ function Search({ embedded = false, onBackRecommend } = {}) {
     if (embedded && onBackRecommend) onBackRecommend();
     else setParams({}, { replace: true });
   }
-  const busy = isBrowsing ? browse.running : search.running;
-  const showSkeletons = isBrowsing ? busy || browse.loadingMore : !searchReady;
   const pageSwitching = isBrowsing && browse.loadingMore;
   const nextCached = isBrowsing && browse.bucket && browse.page < browse.pageCount && Boolean(getCachedBrowsePage(browse.bucket, browse.sub, browse.page + 1));
   const searchPct = progressTotal > 0 ? Math.min(100, Math.round(respondedCount / progressTotal * 100)) : 0;
   const lateAdded = !isBrowsing && !search.running && searchOrderRef.current.initialCount > 0 && merged.length > searchOrderRef.current.initialCount;
   const inner = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    !isBrowsing && embedded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-status-bar", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-status-main", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-status-title", children: [
-          "「",
-          search.wd,
-          "」"
+    !isBrowsing && embedded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-top-area", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "search-hero-input-bar hide-mobile", onSubmit: submitInlineSearch, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 17 }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", value: inlineKw, placeholder: "搜索影片、剧集、动漫、综艺…", onChange: (e) => setInlineKw(e.target.value) }),
+        inlineKw ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-clear", title: "清空", onClick: () => setInlineKw(""), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 14 }) }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-kbd", onClick: clearResults, title: "返回发现", children: "ESC" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-status-bar", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-status-main", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-kind-pills", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `cinema-cat-pill${kindFilter === "all" ? " active" : ""}`, onClick: () => setKindFilter("all"), children: [
+              "全部 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pill-num", children: kindBuckets.all })
+            ] }),
+            kindBuckets.series > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `cinema-cat-pill${kindFilter === "series" ? " active" : ""}`, onClick: () => setKindFilter("series"), children: [
+              "剧集 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pill-num", children: kindBuckets.series })
+            ] }) : null,
+            kindBuckets.movie > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `cinema-cat-pill${kindFilter === "movie" ? " active" : ""}`, onClick: () => setKindFilter("movie"), children: [
+              "电影 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pill-num", children: kindBuckets.movie })
+            ] }) : null,
+            kindBuckets.other > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `cinema-cat-pill${kindFilter === "other" ? " active" : ""}`, onClick: () => setKindFilter("other"), children: [
+              "动漫/综艺 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pill-num", children: kindBuckets.other })
+            ] }) : null
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3 fs-12", children: `${okSites.length}/${progressTotal} 源已响应 · 合并 ${merged.length} 部${hidden ? ` · 滤掉 ${hidden} 条解说` : ""}` })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-2 fs-13", children: `${okSites.length}/${progressTotal} 源已响应 · 命中 ${hitCount} 条 · 合并 ${merged.length} 部${hidden ? ` · 滤掉 ${hidden} 条解说` : ""}` })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 8 }, children: [
-        search.running ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "search-live-pill", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }),
-          searchReady ? `已就绪 ${respondedCount}/${progressTotal} · 其余后台加载中` : `聚合中 ${respondedCount}/${progressTotal}（满 ${readyThreshold} 源即显）`
-        ] }) : lateAdded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: rerankSearch, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 13 }),
-          " 按相关度重排"
-        ] }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm", onClick: clearResults, children: "返回发现" })
-      ] }),
-      search.running ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "search-progress-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${Math.max(8, searchPct)}%` } }) }) : null
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 8 }, children: [
+          search.running ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "search-live-pill", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }),
+            searchReady ? `已就绪 ${respondedCount}/${progressTotal} · 其余后台加载中` : `聚合中 ${respondedCount}/${progressTotal}（满 ${readyThreshold} 源即显）`
+          ] }) : lateAdded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn btn-sm", onClick: rerankSearch, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 13 }),
+            "按相关度重排"
+          ] }) : null,
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", onClick: clearResults, children: "返回发现" })
+        ] }),
+        search.running ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "search-progress-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${Math.max(8, searchPct)}%` } }) }) : null
+      ] })
     ] }) : !embedded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page-head", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: isBrowsing ? "分类浏览" : "聚合搜索" }),
@@ -18817,7 +19054,84 @@ function Search({ embedded = false, onBackRecommend } = {}) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skeleton sk-line" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skeleton sk-line-short" })
       ] })
-    ] }, `sk-${i}`)) }) : usable.length && source.length ? pagedVisible.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `poster-grid${isBrowsing ? " is-paged" : ""}`, children: pagedVisible.map((vod) => /* @__PURE__ */ jsxRuntimeExports.jsx(VodCard, { vod }, !isBrowsing ? (normalizeName(vod.vod_name) || `${vod.siteKey}-${vod.vod_id}`) : `${vod.siteKey}-${vod.vod_id}`)) }) : search.running && !isBrowsing ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-grid", children: Array.from({ length: 10 }, (_, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card", children: [
+    ] }, `sk-${i}`)) }) : usable.length && source.length ? pagedVisible.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      topHit ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-top-split", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-top-match", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "search-sub-label", children: "最佳匹配" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "top-match-card", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: `/detail/${encodeURIComponent(topHit.siteKey)}/${encodeURIComponent(topHit.vod_id)}`, className: "top-match-poster", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: topHit.vod_pic, srcs: topHit.altPics, name: topHit.vod_name }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "top-match-body", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "top-match-kicker", children: inferMediaKind(topHit) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: `/detail/${encodeURIComponent(topHit.siteKey)}/${encodeURIComponent(topHit.vod_id)}`, className: "top-match-title", children: topHit.vod_name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "top-match-meta", children: [
+                [topHit.vod_year, topHit.type_name, cleanRemarks(topHit.vod_remarks), (topHit.allSiteKeys?.length ?? 1) > 1 ? `${topHit.allSiteKeys.length} 个片源` : ""].filter(Boolean).join(" · "),
+                topHit.vod_score && Number(topHit.vod_score) > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "spotlight-score", style: { marginLeft: 8 }, children: [
+                  "★ ",
+                  Number(topHit.vod_score).toFixed(1)
+                ] }) : null
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "top-match-actions", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: `/play/${encodeURIComponent(topHit.siteKey)}/${encodeURIComponent(topHit.vod_id)}/0/0`, className: "btn btn-cinema-primary btn-sm", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 13 }),
+                  "立即播放"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn btn-sm",
+                    disabled: topFavBusy,
+                    onClick: () => {
+                      setTopFavBusy(true);
+                      void toggleFavorite({
+                        siteKey: topHit.siteKey,
+                        siteName: topHit.siteName || topHit.siteKey,
+                        vodId: topHit.vod_id,
+                        name: topHit.vod_name,
+                        pic: topHit.vod_pic,
+                        remarks: topHit.vod_remarks,
+                        score: topHit.vod_score
+                      }).finally(() => setTopFavBusy(false));
+                    },
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: topHitFav ? "check" : "plus", size: 13 }),
+                      topHitFav ? "已在片单" : "加入片单"
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: `/detail/${encodeURIComponent(topHit.siteKey)}/${encodeURIComponent(topHit.vod_id)}`, className: "btn btn-sm btn-ghost", children: "详情选集" })
+              ] })
+            ] })
+          ] })
+        ] }),
+        sideHits.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "search-side-matches", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "search-sub-label", children: "相关命中" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "side-match-list", children: sideHits.map((v) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            Link,
+            {
+              className: "side-match-row",
+              to: `/detail/${encodeURIComponent(v.siteKey)}/${encodeURIComponent(v.vod_id)}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "side-match-thumb", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: v.vod_pic, srcs: v.altPics, name: v.vod_name }) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "side-match-main", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "side-match-title truncate", children: v.vod_name }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "side-match-sub truncate", children: [v.type_name || inferMediaKind(v), cleanRemarks(v.vod_remarks), v.vod_year].filter(Boolean).join(" · ") })
+                ] }),
+                (v.allSiteKeys?.length ?? 1) > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "side-match-badge", children: [
+                  v.allSiteKeys.length,
+                  "源"
+                ] }) : null
+              ]
+            },
+            normalizeName(v.vod_name) || `${v.siteKey}-${v.vod_id}`
+          )) })
+        ] }) : null
+      ] }) : null,
+      restHits.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        topHit ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "search-sub-label", style: { marginTop: 22 }, children: "更多结果" }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `poster-grid${isBrowsing ? " is-paged" : ""}`, children: restHits.map((vod) => /* @__PURE__ */ jsxRuntimeExports.jsx(VodCard, { vod }, !isBrowsing ? (normalizeName(vod.vod_name) || `${vod.siteKey}-${vod.vod_id}`) : `${vod.siteKey}-${vod.vod_id}`)) })
+      ] }) : null
+    ] }) : search.running && !isBrowsing ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-grid", children: Array.from({ length: 10 }, (_, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skeleton sk-poster" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skeleton sk-line" }),
@@ -64351,223 +64665,197 @@ function Library() {
   const clearHistory = useApp((s2) => s2.clearHistory);
   const removeFavorite = useApp((s2) => s2.removeFavorite);
   const removeHistory = useApp((s2) => s2.removeHistory);
-  const [tab, setTab] = reactExports.useState("favorites");
+  const [tab, setTab] = reactExports.useState("all");
+  const [sortBy, setSortBy] = reactExports.useState("recent");
+  const [viewMode, setViewMode] = reactExports.useState("grid");
   const [pick, setPick] = reactExports.useState({});
-  const shownOf = (group) => {
+  const shownOf = reactExports.useCallback((group) => {
     const want = pick[group.key];
     if (want) {
       const hit = group.items.find((i) => libraryKey(i.siteKey, i.vodId) === want);
       if (hit) return hit;
     }
     return group.items[0];
-  };
+  }, [pick]);
   reactExports.useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
-  reactExports.useEffect(() => {
-    if (!favorites.length && history.length) setTab("history");
-  }, [favorites.length, history.length]);
-  const body = reactExports.useMemo(() => {
-    if (tab === "favorites") {
-      if (!favorites.length) {
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(
-          EmptyState,
-          {
-            icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "star", size: 26 }),
-            title: "还没有收藏",
-            desc: "在详情页点「收藏」，影片就会出现在这里，方便下次直接找到。"
-          }
-        );
-      }
-      return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-grid", children: favorites.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: item.pic, name: item.name }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            Link,
-            {
-              className: "vod-card-title truncate",
-              to: `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`,
-              title: item.name,
-              children: item.name
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-meta", children: [
-            item.remarks ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: item.remarks }) : null,
-            item.score ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "vod-card-score", children: item.score }) : null
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-tags", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag tag-outline truncate", children: item.siteName }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                className: "btn btn-sm btn-ghost",
-                title: "取消收藏",
-                onClick: () => void removeFavorite(libraryKey(item.siteKey, item.vodId)),
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 })
-              }
-            )
-          ] })
-        ] })
-      ] }, libraryKey(item.siteKey, item.vodId))) });
+  const { watchingList, completedList, sortedFavs } = reactExports.useMemo(() => {
+    const watching = [];
+    const completed = [];
+    for (const g of history) {
+      const item = shownOf(g);
+      const pct = watchPercent(item);
+      if (pct !== null && pct >= 94) completed.push(g);
+      else watching.push(g);
     }
-    if (!history.length) {
+    const sortGroups = (arr) => [...arr].sort((a2, b2) => sortBy === "name" ? String(a2.name || "").localeCompare(String(b2.name || ""), "zh-CN") : (shownOf(b2)?.updatedAt ?? 0) - (shownOf(a2)?.updatedAt ?? 0));
+    const favs = [...favorites].sort((a2, b2) => sortBy === "name" ? String(a2.name || "").localeCompare(String(b2.name || ""), "zh-CN") : (b2.addedAt ?? 0) - (a2.addedAt ?? 0));
+    return {
+      watchingList: sortGroups(watching),
+      completedList: sortGroups(completed),
+      sortedFavs: favs
+    };
+  }, [history, favorites, sortBy, shownOf]);
+  const shownHistoryGroups = tab === "completed" ? completedList : tab === "watching" ? watchingList : tab === "all" ? watchingList : [];
+  const showHistorySection = tab === "all" || tab === "watching" || tab === "completed";
+  const showFavSection = tab === "all" || tab === "saved";
+  const renderHistoryCards = (groups) => {
+    if (!groups.length) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(
         EmptyState,
         {
           icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "clock", size: 26 }),
-          title: "还没有观看记录",
-          desc: "开始播放之后，这里会记下看到第几集、看到哪儿了，方便接着看。"
+          title: tab === "completed" ? "还没有已看完的影片" : "还没有正在追的影片",
+          desc: "开始播放后，这里会自动记录集数与剩余时长，随时一键续播。"
         }
       );
     }
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "library-history", children: history.map((group) => {
+    if (viewMode === "list") {
+      return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "library-history", children: groups.map((group) => {
+        const item = shownOf(group);
+        const pct = watchPercent(item);
+        const altKey = libraryKey(item.siteKey, item.vodId);
+        const playTo = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-row", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { className: "history-poster", to: playTo, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: item.pic ?? group.pic, name: group.name }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-main", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "history-title", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: item.siteKey === "local" ? playTo : `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: group.name }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-sub", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: formatRemainText(item) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: "·" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: relativeTime(item.updatedAt) })
+            ] }),
+            pct !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-progress", title: `已看 ${pct}%`, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "history-progress-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "history-progress-fill", style: { width: `${pct}%` } }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "history-progress-text", children: [
+                formatClock(item.position),
+                " / ",
+                formatClock(item.duration)
+              ] })
+            ] }) : null,
+            group.items.length > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "history-sources", children: group.items.map((alt) => {
+              const key = libraryKey(alt.siteKey, alt.vodId);
+              return /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `chip${key === altKey ? " active" : ""}`, onClick: () => setPick((p) => ({ ...p, [group.key]: key })), children: alt.siteName }, key);
+            }) }) : null
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-actions", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "btn btn-sm btn-cinema-primary", to: playTo, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 13 }),
+              "继续观看"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", title: "移除记录", onClick: async () => {
+              if (group.items.length > 1 && !(await askConfirm(`删除「${group.name}」的观看记录？`))) return;
+              void removeHistory(group.key);
+            }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 }) })
+          ] })
+        ] }, group.key);
+      }) });
+    }
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "watchlist-continue-grid", children: groups.map((group) => {
       const item = shownOf(group);
       const pct = watchPercent(item);
-      const altKey = libraryKey(item.siteKey, item.vodId);
+      const pic = item.pic ?? group.pic;
       const playTo = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`;
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-row", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { className: "history-poster", to: playTo, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: item.pic ?? group.pic, name: group.name }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-main", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "history-title", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: item.siteKey === "local" ? playTo : `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: group.name }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-sub", children: [
-            item.epName ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-              "看到 ",
-              item.epName
-            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-              "第 ",
-              item.epIndex + 1,
-              " 集"
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: "·" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: item.siteName }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: "·" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", children: relativeTime(item.updatedAt) })
-          ] }),
-          pct !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-progress", title: `已看 ${pct}%`, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "history-progress-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "history-progress-fill", style: { width: `${pct}%` } }) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "history-progress-text", children: [
-              "看到 ",
-              formatClock(item.position),
-              " / ",
-              formatClock(item.duration)
-            ] })
-          ] }) : null,
-          group.items.length > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-sources", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-3 fs-12", children: [
-              group.items.length,
-              " 个源"
-            ] }),
-            group.items.map((alt) => {
-              const key = libraryKey(alt.siteKey, alt.vodId);
-              return /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  className: `chip${key === altKey ? " active" : ""}`,
-                  title: `${alt.siteName} · 看到 ${alt.epName || `第 ${alt.epIndex + 1} 集`} · ${relativeTime(alt.updatedAt)}`,
-                  onClick: () => setPick((p) => ({ ...p, [group.key]: key })),
-                  children: alt.siteName
-                },
-                key
-              );
-            })
-          ] }) : null
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-card cinema-continue-card watchlist-card-wrap", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-poster cinema-continue-thumb", to: playTo, children: [
+          pic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-bg", style: { backgroundImage: `url("${pic}")` } }) : null,
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-inset", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "continue-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 16 }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-grad" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-bar cinema-thumb-bar", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(5, pct) : 14}%` } }) })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "history-actions", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "btn btn-sm btn-primary", to: playTo, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 13 }),
-            "继续观看"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-sm btn-ghost",
-              title: group.items.length > 1 ? "删除这部片在所有源上的记录" : "从历史里删除",
-              onClick: async () => {
-                if (group.items.length > 1 && !(await askConfirm(`删除「${group.name}」在 ${group.items.length} 个源上的观看记录？`))) {
-                  return;
-                }
-                void removeHistory(group.key);
-              },
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 })
-            }
-          )
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "watchlist-remove-btn", title: "移除记录", onClick: async () => {
+          if (group.items.length > 1 && !(await askConfirm(`删除「${group.name}」的观看记录？`))) return;
+          void removeHistory(group.key);
+        }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 12 }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-body", to: item.siteKey === "local" ? playTo : `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-title truncate", title: group.name, children: group.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-sub truncate", children: formatRemainText(item) })
         ] })
       ] }, group.key);
     }) });
-  }, [tab, favorites, history, removeFavorite, removeHistory, pick, shownOf]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page", children: [
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page watchlist-page", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page-head", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: "收藏与历史" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "page-title", children: "追剧清单" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page-sub", children: [
-          "收藏 ",
-          favorites.length,
-          " 部 · 观看记录 ",
-          history.length,
-          " 条"
+          "在看 ",
+          watchingList.length,
+          " 部 · 想看 ",
+          sortedFavs.length,
+          " 部",
+          completedList.length ? ` · 已看完 ${completedList.length} 部` : ""
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page-actions", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chips", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              className: `chip${tab === "favorites" ? " active" : ""}`,
-              onClick: () => setTab("favorites"),
-              children: [
-                "收藏",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "chip-count", children: favorites.length })
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              className: `chip${tab === "history" ? " active" : ""}`,
-              onClick: () => setTab("history"),
-              children: [
-                "观看历史",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "chip-count", children: history.length })
-              ]
-            }
-          )
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "player-line-select watchlist-sort-select", value: sortBy, onChange: (e) => setSortBy(e.target.value), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "recent", children: "最近观看" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "name", children: "按片名" })
         ] }),
-        tab === "favorites" && favorites.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-ghost btn-sm",
-            onClick: async () => {
-              if (await askConfirm("清空全部收藏？")) void clearFavorites();
-            },
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 }),
-              "清空收藏"
-            ]
-          }
-        ) : null,
-        tab === "history" && history.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-ghost btn-sm",
-            onClick: async () => {
-              if (await askConfirm("清空全部观看记录？")) void clearHistory();
-            },
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "trash", size: 13 }),
-              "清空记录"
-            ]
-          }
-        ) : null
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "view-toggle-group", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `view-toggle-btn${viewMode === "grid" ? " active" : ""}`, title: "卡片视图", onClick: () => setViewMode("grid"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "grid", size: 14 }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `view-toggle-btn${viewMode === "list" ? " active" : ""}`, title: "列表视图", onClick: () => setViewMode("list"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "listView", size: 14 }) })
+        ] })
       ] })
     ] }),
-    body
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-tabs-bar", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-tabs-left", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `detail-tab-btn${tab === "all" ? " active" : ""}`, onClick: () => setTab("all"), children: "全部" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `detail-tab-btn${tab === "watching" ? " active" : ""}`, onClick: () => setTab("watching"), children: [
+          "正在追",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "detail-tab-count", children: watchingList.length })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `detail-tab-btn${tab === "saved" ? " active" : ""}`, onClick: () => setTab("saved"), children: [
+          "想看片单",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "detail-tab-count", children: sortedFavs.length })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `detail-tab-btn${tab === "completed" ? " active" : ""}`, onClick: () => setTab("completed"), children: [
+          "已看完",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "detail-tab-count", children: completedList.length })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "detail-tabs-right", children: [
+        showFavSection && sortedFavs.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: async () => {
+          if (await askConfirm("清空全部收藏？")) void clearFavorites();
+        }, children: "清空想看" }) : null,
+        showHistorySection && history.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-ghost btn-sm", onClick: async () => {
+          if (await askConfirm("清空全部观看记录？")) void clearHistory();
+        }, children: "清空历史" }) : null
+      ] })
+    ] }),
+    showHistorySection && (tab !== "all" || watchingList.length > 0) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section", style: { marginTop: 18 }, children: [
+      tab === "all" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-section-head", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: "继续追剧" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cinema-more-link btn-link-reset", onClick: () => setTab("watching"), children: "查看全部" })
+      ] }) : null,
+      renderHistoryCards(tab === "all" ? watchingList.slice(0, 4) : shownHistoryGroups)
+    ] }) : null,
+    showFavSection ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section", style: { marginTop: tab === "all" && watchingList.length ? 34 : 18 }, children: [
+      tab === "all" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-section-head", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: "稍后观看" }),
+        sortedFavs.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cinema-more-link btn-link-reset", onClick: () => setTab("saved"), children: `${sortedFavs.length} 部` }) : null
+      ] }) : null,
+      sortedFavs.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-grid", children: sortedFavs.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card watchlist-card-wrap", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: item.pic, name: item.name, children: item.score && Number(item.score) > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-overlay", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-overlay-bot", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-score-pill", children: [
+          "★ ",
+          Number(item.score).toFixed(1)
+        ] }) }) }) : null }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "watchlist-remove-btn", title: "移出片单", onClick: () => void removeFavorite(libraryKey(item.siteKey, item.vodId)), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 12 }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { className: "vod-card-title truncate", to: `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, title: item.name, children: item.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site truncate", children: cleanRemarks(item.remarks) || inferMediaKind(item) })
+        ] })
+      ] }, libraryKey(item.siteKey, item.vodId))) }) : tab === "saved" || !watchingList.length ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        EmptyState,
+        {
+          icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "bookmark", size: 26 }),
+          title: "想看片单还是空的",
+          desc: "在首页或影片详情页点击「加入片单」，喜欢的影片就会收录在这里。"
+        }
+      ) : null
+    ] }) : null
   ] });
 }
 function Switch({ checked, onChange, disabled, title }) {

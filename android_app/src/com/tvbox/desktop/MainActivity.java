@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
         tvMode = isTvDevice();
 
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.parseColor("#0B0C10"));
+        rootLayout.setBackgroundColor(Color.parseColor("#0D0E11"));
         rootLayout.setFitsSystemWindows(!tvMode);
         setContentView(rootLayout);
         applySystemBarColors();
@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
         }
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0B0C10"));
+        webView.setBackgroundColor(Color.parseColor("#0D0E11"));
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
@@ -205,8 +205,8 @@ public class MainActivity extends Activity {
     }
 
     private void applySystemBarColors() {
-        int bg = darkTheme ? Color.parseColor("#0B0C10") : Color.WHITE;
-        int bar = darkTheme ? Color.parseColor("#0E1015") : Color.WHITE;
+        int bg = darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7");
+        int bar = darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7");
         if (rootLayout != null && !isLandscapeFs) {
             rootLayout.setBackgroundColor(bg);
         }
@@ -228,7 +228,7 @@ public class MainActivity extends Activity {
     private void applyFullscreenState(boolean fullscreen) {
         isLandscapeFs = fullscreen;
         rootLayout.setFitsSystemWindows(!fullscreen && !tvMode);
-        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : (darkTheme ? Color.parseColor("#0B0C10") : Color.WHITE));
+        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : (darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7")));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.layoutInDisplayCutoutMode = fullscreen

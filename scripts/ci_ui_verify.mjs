@@ -199,7 +199,7 @@ async function run() {
       { label: 'mobile-land', width: 800, height: 360, mobile: true },
       { label: 'tv', width: 1280, height: 720, mobile: false }
     ];
-    const routes = ['#/', '#/?tab=browse', '#/?tab=live', '#/local', '#/library', '#/sites', '#/settings'];
+    const routes = ['#/', '#/?tab=browse', '#/?tab=search&wd=test', '#/?tab=live', '#/local', '#/library', '#/sites', '#/settings'];
 
     for (const vp of viewports) {
       await send('Emulation.setDeviceMetricsOverride', {

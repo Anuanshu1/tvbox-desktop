@@ -607,7 +607,7 @@ const DEFAULT_SETTINGS = {
   concurrency: 8,
   timeout: 20,
   userAgent: DEFAULT_UA,
-  accent: "#D6A86E",
+  accent: "#E2B879",
   density: "compact",
   sidebarCollapsed: false,
   // 采集站里「XX解说 / 一口气看完」这类二创短片和正片同名同封面，默认挡掉
@@ -635,11 +635,14 @@ const DEFAULT_SETTINGS = {
 };
 async function getSettings() {
   const stored = await readStore(NAME$2, {});
-  const migratedAccent = !stored.uiV3AccentMigrated && String(stored.accent || "").toUpperCase() === "#FB7299" ? DEFAULT_SETTINGS.accent : stored.accent;
+  const oldAcc = String(stored.accent || "").toUpperCase();
+  const migratedAccent = !stored.uiV3AccentMigrated && (oldAcc === "#FB7299" || oldAcc === "#D6A86E" || !oldAcc) ? DEFAULT_SETTINGS.accent : stored.accent;
+  const migratedTheme = !stored.uiV3ThemeMigrated ? "dark" : stored.theme;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     ...migratedAccent ? { accent: migratedAccent } : {},
+    ...migratedTheme ? { theme: migratedTheme } : {},
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...stored.externalPlayer ?? {} },
     window: { ...DEFAULT_SETTINGS.window, ...stored.window ?? {} },
     ai: { ...DEFAULT_SETTINGS.ai, ...stored.ai ?? {} },
@@ -653,6 +656,7 @@ async function saveSettings(patch) {
     ...cur,
     ...patch,
     ...patch && "accent" in patch ? { uiV3AccentMigrated: true } : {},
+    ...patch && "theme" in patch ? { uiV3ThemeMigrated: true } : {},
     ...patch?.webdav ? { webdav: { ...cur.webdav, ...patch.webdav } } : {},
     ...patch?.proxy ? { proxy: normalizeProxySetting({ ...cur.proxy, ...patch.proxy }) } : {}
   };
@@ -5377,9 +5381,9 @@ let lastDesktopBounds = { width: 1440, height: 900 };
 function applyWindowThemeOverlay(win, themePref) {
   if (!win || win.isDestroyed()) return;
   const isLight = themePref === "light" || (themePref === "system" && !electron.nativeTheme.shouldUseDarkColors);
-  const bg = isLight ? "#f6f7f9" : "#0b0c10";
-  const barBg = isLight ? "#ffffff" : "#0e1015";
-  const sym = isLight ? "#18191c" : "#cbd5e1";
+  const bg = isLight ? "#f5f5f7" : "#0d0e11";
+  const barBg = isLight ? "#f5f5f7" : "#0d0e11";
+  const sym = isLight ? "#18191c" : "#9ca3af";
   try {
     win.setBackgroundColor(bg);
     if (typeof win.setTitleBarOverlay === "function") {
@@ -5402,13 +5406,13 @@ async function createWindow() {
     minWidth: 360,
     minHeight: 560,
     show: false,
-    backgroundColor: isLightTheme ? "#f6f7f9" : "#0b0c10",
+    backgroundColor: isLightTheme ? "#f5f5f7" : "#0d0e11",
     autoHideMenuBar: true,
     ...isWin ? {
       titleBarStyle: "hidden",
       titleBarOverlay: {
-        color: isLightTheme ? "#ffffff" : "#0e1015",
-        symbolColor: isLightTheme ? "#18191c" : "#cbd5e1",
+        color: isLightTheme ? "#f5f5f7" : "#0d0e11",
+        symbolColor: isLightTheme ? "#18191c" : "#9ca3af",
         height: 52
       }
     } : {},

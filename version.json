@@ -1,9 +1,9 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "buildId": "",
   "buildTime": "",
-  "notes": "全新影院极简风 UI 重构（顶部胶囊导航、宽屏影院头图、16:9 继续观看横卡、详情页列表/网格选集与播放页两栏剧集面板）、5 源渐进式非阻塞搜索（满 5 源即刻点击播放且卡片不跳动）",
-  "apkAssetName": "TVBox-v1.3.0.apk",
+  "notes": "影院设计系统深度精修（#0D0E11 暗夜幕布 Tokens、桌面端 3 图标极简顶栏 + Ctrl+K 命令面板、420px Hero 数据清洗与纯白实心胶囊主按钮、继续观看单行 4 列防裁切与剩余时长、全新追剧清单 Watchlist 与 Top Match 分栏全局搜索）",
+  "apkAssetName": "TVBox-v1.3.1.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }
