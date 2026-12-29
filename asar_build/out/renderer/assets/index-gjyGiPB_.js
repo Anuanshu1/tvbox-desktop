@@ -17930,10 +17930,15 @@ function TopBar() {
     navigate(`/?tab=search&wd=${encodeURIComponent(wd)}`);
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "topbar", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/", className: "topbar-brand", title: `TVBox v${info2?.version ?? "1.3.1"}`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: `topbar${isDiscover ? " is-overlay-hero" : ""}`, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { to: "/", className: "topbar-brand", title: `TVBox v${info2?.version ?? "1.3.2"}`, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-mark", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "tvboxMark", size: 19, strokeWidth: 1.8 }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "topbar-brand-name", children: "TVBox" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "topbar-mobile-tabs show-mobile-only", "aria-label": "频道", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/", className: `topbar-mtext-tab${isDiscover ? " active" : ""}`, children: "发现" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=browse", className: `topbar-mtext-tab${isBrowse ? " active" : ""}`, children: "分类" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/?tab=live", className: `topbar-mtext-tab${isLive ? " active" : ""}`, children: "直播" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "topbar-nav-pill", "aria-label": "主导航", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/", className: `topbar-pill-item${isDiscover ? " active" : ""}`, children: "发现" }),
@@ -17942,38 +17947,11 @@ function TopBar() {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { to: "/library", className: `topbar-pill-item${isLibrary ? " active" : ""}`, children: "片单" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "topbar-right", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "search-box mobile-search-box", onSubmit: (e) => {
-          e.preventDefault();
-          submit();
-        }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "search-icon", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "search", size: 14 }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              type: "text",
-              inputMode: "search",
-              enterKeyHint: "search",
-              name: "search",
-              autoComplete: "off",
-              spellCheck: false,
-              value: keyword,
-              placeholder: "搜索影片、剧集…",
-              onChange: (e) => setKeyword(e.target.value),
-              onKeyDown: (e) => {
-                if (e.key === "Enter" && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
-                  e.preventDefault();
-                  submit();
-                }
-              }
-            }
-          ),
-          keyword ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "search-clear-btn", title: "清空", onClick: () => setKeyword(""), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 13 }) }) : null
-        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
-            className: "topbar-icon-btn hide-mobile",
+            className: "topbar-icon-btn",
             title: "全局搜索 (Ctrl+K)",
             onClick: () => {
               setMenuOpen(false);
@@ -18029,18 +18007,8 @@ function TopBar() {
           {
             to: "/settings",
             className: `topbar-icon-btn hide-mobile${isSettings ? " active" : ""}`,
-            title: `设置 · v${info2?.version ?? "1.3.1"}`,
+            title: `设置 · v${info2?.version ?? "1.3.2"}`,
             children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "settings", size: 17 })
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
-          {
-            type: "button",
-            className: "topbar-icon-btn show-mobile-only",
-            onClick: () => void updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
-            title: resolvedTheme === "dark" ? "浅色模式" : "暗夜模式",
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: resolvedTheme === "dark" ? "sun" : "moon", size: 16 })
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -18051,7 +18019,7 @@ function TopBar() {
             disabled: busy,
             onClick: () => void syncAll(),
             title: "同步配置源",
-            children: busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 15 })
+            children: busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 16 })
           }
         )
       ] })
@@ -18067,10 +18035,12 @@ function TopBar() {
           {
             ref: cmdInputRef,
             type: "text",
+            inputMode: "search",
+            enterKeyHint: "search",
             autoComplete: "off",
             spellCheck: false,
             value: keyword,
-            placeholder: "搜索电影、剧集、动漫、综艺，回车立即聚合搜索…",
+            placeholder: "搜索电影、剧集、动漫、综艺…",
             onChange: (e) => setKeyword(e.target.value),
             onKeyDown: (e) => {
               if (e.key === "Enter" && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
@@ -18081,7 +18051,8 @@ function TopBar() {
           }
         ),
         keyword ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-clear", onClick: () => setKeyword(""), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 14 }) }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "cmd-kbd", children: "ESC" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-kbd", onClick: () => setCmdOpen(false), children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-mobile", children: "ESC" }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "cmd-link-btn show-mobile-only", onClick: () => setCmdOpen(false), children: "取消" })
       ] }),
       recents.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-section", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-section-head", children: [
@@ -18098,7 +18069,7 @@ function TopBar() {
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cmd-footer", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "回车搜索 · 满 5 源即刻可点击" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Ctrl + K" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hide-mobile", children: "Ctrl + K" })
       ] })
     ] }) }) : null
   ] });
@@ -18259,24 +18230,30 @@ function Poster({ src, srcs, name, className = "", children }) {
     children
   ] });
 }
+function compactRemarkBadge(rem) {
+  const s2 = cleanRemarks(rem);
+  if (!s2) return "";
+  if (/^\d{8}$/.test(s2) || /^更新\d{6,8}$/.test(s2)) return "更新";
+  return s2.length > 7 ? s2.slice(0, 7) : s2;
+}
 function VodCard({
   vod
 }) {
   const target = { pathname: `/detail/${encodeURIComponent(vod.siteKey)}/${encodeURIComponent(vod.vod_id)}` };
   const altCount = vod.allSiteKeys?.length ?? 1;
   const qTag = qualityTagOf(vod.vod_remarks);
+  const remBadge = qTag || compactRemarkBadge(vod.vod_remarks);
   const score = vod.vod_score && Number(vod.vod_score) > 0 ? Number(vod.vod_score).toFixed(1) : "";
   const kind = vod.type_name || inferMediaKind(vod);
-  const rem = cleanRemarks(vod.vod_remarks);
-  const subParts = [kind, rem || vod.vod_year].filter(Boolean);
+  const subParts = [vod.vod_year, kind].filter(Boolean);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "vod-card", to: target, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: vod.vod_pic, srcs: vod.altPics, name: vod.vod_name, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "poster-overlay-top", children: [
-        qTag ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-top-badge quality", children: qTag }) : null,
         altCount > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-top-badge cinema-multi", title: `可切换片源：${(vod.alternatives ?? []).map((a2) => a2.siteName).join("、")}`, children: [
           altCount,
           "源"
-        ] }) : null
+        ] }) : null,
+        remBadge ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-top-badge poster-rem-badge", children: remBadge }) : null
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "poster-hover-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 17 }) }),
       score ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "poster-overlay-bot", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "poster-score-pill", children: [
@@ -18285,8 +18262,8 @@ function VodCard({
       ] }) }) : null
     ] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "vod-card-body", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-title", title: vod.vod_name, children: vod.vod_name }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site", children: subParts.slice(0, 2).join(" · ") || "精选" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-title truncate", title: vod.vod_name, children: vod.vod_name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vod-card-site truncate", children: subParts.join(" · ") || "精选" })
     ] })
   ] });
 }
@@ -18415,14 +18392,15 @@ function HomeSpotlight({ sections }) {
   const rawScore = activeDetail?.vod_score || active.vod_score;
   const score = rawScore && Number(rawScore) > 0 ? Number(rawScore).toFixed(1) : "";
   const synopsis = cleanVodText(activeDetail?.vod_content || "");
-  const metaItems = [yr, area, activeDetail?.type_name || active.type_name || kind, rem].filter(Boolean);
+  const kickerText = rem && rem.length <= 10 ? rem : `今日精选 · ${kind}`;
+  const metaItems = [yr, area, activeDetail?.type_name || active.type_name || kind].filter(Boolean);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight cinema-hero", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-blur", style: { backgroundImage: `url("${active.vod_pic}")` } }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-bg", style: { backgroundImage: `url("${active.vod_pic}")` } }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-scrim" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-inner", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-info", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-kicker", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spotlight-pill", children: `今日精选 · ${kind}` }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-spotlight-kicker", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spotlight-pill", children: kickerText }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "bili-spotlight-title", children: active.vod_name }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-spotlight-meta", children: [
           metaItems.map((m, mi) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
@@ -18463,7 +18441,7 @@ function HomeSpotlight({ sections }) {
               },
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: isFav ? "check" : "plus", size: 14 }),
-                isFav ? "已在片单" : "加入片单"
+                isFav ? "已收藏" : "片单"
               ]
             }
           ),
@@ -18523,66 +18501,10 @@ function Home({ initialTab = "recommend" }) {
     const firstSub = cat.subs.find((x) => Boolean(settings?.testMode) || !isHiddenCatName(x.name));
     void browseCategory(cat.name, cat.subs.length > 1 && firstSub ? firstSub.name : "");
   };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "page bili-home-page", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `bili-channel-bar${activeTab === "recommend" ? " mobile-only-bar" : ""}`, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-tabs", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: `bili-tab${activeTab === "recommend" ? " active" : ""}`,
-            onClick: () => switchTab("recommend"),
-            children: "发现"
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: `bili-tab${activeTab === "browse" ? " active" : ""}`,
-            onClick: () => switchTab("browse"),
-            children: "分类"
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            className: `bili-tab${activeTab === "live" ? " active" : ""}`,
-            onClick: () => switchTab("live"),
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "bili-live-dot" }),
-              "直播"
-            ]
-          }
-        ),
-        activeTab === "search" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
-          {
-            type: "button",
-            className: "bili-tab active",
-            children: "搜索"
-          }
-        ) : null
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "grow" }),
-      activeTab === "browse" || activeTab === "search" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          className: `chip ${filterCommentary ? "active" : ""}`,
-          title: "隐藏「XX解说 / 一口气看完」这类和正片同名的二创短片",
-          onClick: () => void updateSettings({ filterCommentary: !filterCommentary }),
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "filter", size: 13 }),
-            "过滤解说"
-          ]
-        }
-      ) : null
-    ] }),
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `page bili-home-page${activeTab === "recommend" ? " is-discover" : ""}`, children: [
     activeTab === "recommend" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       home.length ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeSpotlight, { sections: home }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cinema-cat-strip", children: [
+      categories.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cinema-cat-strip hide-mobile", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cinema-cat-pills", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "button",
@@ -18617,11 +18539,11 @@ function Home({ initialTab = "recommend" }) {
             ]
           }
         )
-      ] }),
+      ] }) : null,
       history.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-section-head", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: "继续观看" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { className: "cinema-more-link", to: "/library", children: "查看全部" }) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavLink, { className: "cinema-more-link", to: "/library", children: "全部 ›" }) })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-row cinema-continue-row", children: history.slice(0, 4).map((group) => {
           const item = group.items[0];
@@ -18643,29 +18565,31 @@ function Home({ initialTab = "recommend" }) {
           ] }, group.key);
         }) })
       ] }) : null,
-      home.length ? home.map((section) => {
-        const isExp = Boolean(expandedSections[section.key]);
-        const shownItems = isExp ? section.items : section.items.slice(0, 12);
+      home.length ? home.map((section, secIdx) => {
+        const shownItems = section.items.slice(0, 12);
+        const secTitle = section.title === "电影 · 最近更新" ? "最近更新" : section.title === "综艺 · 最近更新" ? "热播精选" : section.title;
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "section", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bili-section-head", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: section.title }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: section.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", title: section.error, children: section.error }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 8 }, children: [
-              section.items.length > 12 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bili-section-title", children: secTitle }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "section-more", children: section.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-3", title: section.error, children: section.error }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hstack", style: { gap: 10 }, children: [
+              secIdx === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
                   type: "button",
-                  className: "btn btn-ghost btn-sm",
-                  onClick: () => setExpandedSections((prev) => ({ ...prev, [section.key]: !isExp })),
-                  children: isExp ? "收起" : `展开 (${section.items.length})`
+                  className: "cinema-more-link btn-link-reset",
+                  disabled: homeLoading,
+                  title: "换一批",
+                  onClick: () => void loadHome(true),
+                  children: homeLoading ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "refresh", size: 13 })
                 }
               ) : null,
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
                   type: "button",
-                  className: "btn btn-ghost btn-sm",
+                  className: "cinema-more-link btn-link-reset",
                   onClick: () => switchTab("browse"),
-                  children: "查看全部"
+                  children: "全部 ›"
                 }
               )
             ] }) })

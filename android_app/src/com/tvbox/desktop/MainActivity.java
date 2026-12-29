@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
     private volatile boolean tvMode = false;
     private volatile boolean textInputMode = false;
     private volatile boolean darkTheme = true;
+    private volatile int insetTopDp = 0;
+    private volatile int insetBottomDp = 0;
     private long lastBackMs = 0L;
 
     private boolean isTvDevice() {
@@ -71,9 +73,19 @@ public class MainActivity extends Activity {
         tvMode = isTvDevice();
 
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.parseColor("#0D0E11"));
-        rootLayout.setFitsSystemWindows(!tvMode);
+        rootLayout.setBackgroundColor(Color.parseColor("#0B0C0F"));
+        rootLayout.setFitsSystemWindows(false);
         setContentView(rootLayout);
+        rootLayout.setOnApplyWindowInsetsListener((v, insets) -> {
+            float density = getResources().getDisplayMetrics().density;
+            if (density <= 0f) density = 1f;
+            int topPx = insets.getSystemWindowInsetTop();
+            int botPx = insets.getSystemWindowInsetBottom();
+            insetTopDp = Math.round(topPx / density);
+            insetBottomDp = Math.round(botPx / density);
+            pushSafeAreaToWeb();
+            return insets;
+        });
         applySystemBarColors();
 
         if (tvMode) {
@@ -99,7 +111,7 @@ public class MainActivity extends Activity {
         }
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0D0E11"));
+        webView.setBackgroundColor(Color.parseColor("#0B0C0F"));
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
@@ -150,6 +162,7 @@ public class MainActivity extends Activity {
                 if (tvMode && view != null) {
                     view.evaluateJavascript("document.body && document.body.classList.add('tv-mode','tv-focus-active');", null);
                 }
+                pushSafeAreaToWeb();
             }
         });
 
@@ -204,9 +217,22 @@ public class MainActivity extends Activity {
         webView.loadUrl("http://127.0.0.1:" + serverPort + "/index.html");
     }
 
+    private void pushSafeAreaToWeb() {
+        if (webView == null || isDestroyed() || isFinishing()) return;
+        int top = (isLandscapeFs || tvMode) ? 0 : insetTopDp;
+        int bot = (isLandscapeFs || tvMode) ? 0 : insetBottomDp;
+        String js = "document.documentElement.style.setProperty('--sat','" + top + "px');"
+                + "document.documentElement.style.setProperty('--sab','" + bot + "px');";
+        webView.post(() -> {
+            if (webView != null && !isDestroyed() && !isFinishing()) {
+                webView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
     private void applySystemBarColors() {
-        int bg = darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7");
-        int bar = darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7");
+        int bg = darkTheme ? Color.parseColor("#0B0C0F") : Color.parseColor("#F5F5F7");
+        int navCol = darkTheme ? Color.parseColor("#CC0E0F12") : Color.parseColor("#E6F5F5F7");
         if (rootLayout != null && !isLandscapeFs) {
             rootLayout.setBackgroundColor(bg);
         }
@@ -216,24 +242,31 @@ public class MainActivity extends Activity {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                getWindow().setStatusBarColor(isLandscapeFs ? Color.BLACK : bar);
-                getWindow().setNavigationBarColor(isLandscapeFs ? Color.BLACK : bar);
+                getWindow().setStatusBarColor(isLandscapeFs ? Color.BLACK : Color.TRANSPARENT);
+                getWindow().setNavigationBarColor(isLandscapeFs ? Color.BLACK : (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? Color.TRANSPARENT : navCol));
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                getWindow().setNavigationBarContrastEnforced(false);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(lp);
             }
         } catch (Throwable ignored) {}
         if (!isLandscapeFs && !tvMode) {
             hideSystemBars(false);
         }
+        pushSafeAreaToWeb();
     }
 
     private void applyFullscreenState(boolean fullscreen) {
         isLandscapeFs = fullscreen;
-        rootLayout.setFitsSystemWindows(!fullscreen && !tvMode);
-        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : (darkTheme ? Color.parseColor("#0D0E11") : Color.parseColor("#F5F5F7")));
+        rootLayout.setFitsSystemWindows(false);
+        rootLayout.setBackgroundColor(fullscreen ? Color.BLACK : (darkTheme ? Color.parseColor("#0B0C0F") : Color.parseColor("#F5F5F7")));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode = fullscreen
-                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
         if (fullscreen || tvMode) {
@@ -258,9 +291,14 @@ public class MainActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             );
         } else {
-            int flags = View.SYSTEM_UI_FLAG_VISIBLE;
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             if (!darkTheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            if (!darkTheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             }
             decor.setSystemUiVisibility(flags);
         }

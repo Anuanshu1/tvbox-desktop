@@ -5181,11 +5181,11 @@ const PUBLIC_CMS = {
     tvboxDesktop: {
       home: {
         sections: [
-          { title: "电影 · 最近更新", site: "zdzy" },
+          { title: "最近更新", site: "zdzy" },
           { title: "电影 · 动作片", site: "wjzy", typeId: 6 },
           { title: "电视剧 · 国产剧", site: "ukzy", typeId: 13 },
           { title: "动漫 · 最近更新", site: "wjzy", typeId: 4 },
-          { title: "综艺 · 最近更新", site: "hhzy" }
+          { title: "热播精选", site: "hhzy" }
         ]
       }
     }
