@@ -6,9 +6,10 @@
 
 前往本仓库 **[Releases → `latest`](https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest)** 下载最新自动构建产物：
 
-- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.3.3.exe`
-- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.3.3.exe`
-- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.3.3.apk`
+- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.3.4.exe`
+- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.3.4.exe`
+- **Windows 增量热更包（自动触发，约 1 MB）**：`TVBox-app-v1.3.4.asar.gz`
+- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.3.4.apk`
 - **在线视频源订阅地址**（在软件「影视源 → 添加订阅」填入一次，后续点「同步」即可秒更源，无需重装）：
   ```text
   https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json
@@ -22,6 +23,7 @@
 - **5 源渐进式非阻塞搜索**：聚合搜索满 5 个源响应（或 2.6 秒兜底）即刻呈现并锁定卡片位置，可直接点击观看，剩余慢源在后台静默补全且卡片绝不跳动。
 - **极速翻页与自动熔断**：每页固定 20 部（5×4 均衡网格），分类列表与浏览分页超时收紧至 5s，异常站点自动冷却 90s（不再拖慢每次翻页），并支持双端缓存与下一页预加载。
 - **多源封面秒切与兜底**：优先高速图床 CDN，2.2s 超时自动切备用源封面，最后一张 4.5s 未出图自动回退渐变首字封面，告别灰框卡顿。
+- **极速增量热更新 + 全平台镜像加速（v1.3.4）**：Windows 端后续版本更新自动优先下载 ~1 MB `app.asar.gz`（内置 SHA-256 校验 + 备份回滚 + 自动重启，免重下 116 MB 整包），Windows / Android 手机 / TCL 电视均内置 GitHub 加速镜像自动测速与回退。
 - **TCL 智能电视适配**：支持 Leanback 桌面横幅、方向键二维空间导航、全屏播放确认暂停/左右快进退/返回退出（修复重复进入同集不自动全屏与双倍 seek 问题）。
 - **稳定性提升**：修复 Android `LocalServer` 连接断开释放与 `soTimeout`、`MainActivity` 异步回调生命周期防护及 WebView 释放、清空分类缓存同步清空浏览页缓存。
 
@@ -29,7 +31,7 @@
 
 每次推送到 `main` 分支，GitHub Actions 会并行自动执行：
 1. **Android + TV 构建（`ubuntu-latest`）**：JS 语法校验 → 打包 Android 前后端 → 编译、对齐、签名并校验通用 APK。
-2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.3.3.exe` 与便携版 `TVBox-Desktop-Portable-v1.3.3.exe`。
+2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.3.4.exe`、便携版 `TVBox-Desktop-Portable-v1.3.4.exe` 及 ~1 MB 增量热更包 `TVBox-app-v1.3.4.asar.gz`。
 3. **自动发布（`publish-release`）**：汇总双端产物并自动更新 `latest` Release（推送 `v*` 标签会自动创建对应的版本 Release）。
 
 > 若希望每次云端 APK 使用与本地相同的签名证书（支持无缝覆盖安装），请在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_B64`、`KEYSTORE_PASS`、`KEY_ALIAS`。

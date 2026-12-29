@@ -12,6 +12,7 @@ const node_http = require("node:http");
 const node_tls = require("node:tls");
 const node_os = require("node:os");
 const node_dns = require("node:dns");
+const node_zlib = require("node:zlib");
 function _interopNamespaceDefault(e) {
   const n = Object.create(null, { [Symbol.toStringTag]: { value: "Module" } });
   if (e) {
@@ -5509,12 +5510,182 @@ function stopRemotePushServer() {
   return { ok: true };
 }
 const UPDATE_REPO = "Anuanshu1/tvbox-desktop";
+const GITHUB_MIRROR_PREFIXES = [
+  { prefix: "https://gh-proxy.com/", label: "加速节点1" },
+  { prefix: "https://ghfast.top/", label: "加速节点2" },
+  { prefix: "https://mirror.ghproxy.com/", label: "加速节点3" }
+];
 const UPDATE_CHECK_URLS = [
   `https://github.com/${UPDATE_REPO}/releases/download/latest/version.json`,
+  `https://gh-proxy.com/https://github.com/${UPDATE_REPO}/releases/download/latest/version.json`,
+  `https://ghfast.top/https://github.com/${UPDATE_REPO}/releases/download/latest/version.json`,
   `https://api.github.com/repos/${UPDATE_REPO}/releases/tags/latest`,
   `https://raw.githubusercontent.com/${UPDATE_REPO}/main/version.json`,
   `https://cdn.jsdelivr.net/gh/${UPDATE_REPO}@main/version.json`
 ];
+function buildMirrorCandidates(rawUrl) {
+  const u = String(rawUrl || "").trim();
+  if (!/^https:\/\/(github\.com|raw\.githubusercontent\.com)\//i.test(u)) {
+    return [{ url: u, label: "官方源" }];
+  }
+  return [
+    { url: u, label: "官方源" },
+    ...GITHUB_MIRROR_PREFIXES.map((m) => ({ url: `${m.prefix}${u}`, label: m.label }))
+  ];
+}
+function formatSpeedText(bytesPerSec) {
+  const bps = Number(bytesPerSec) || 0;
+  if (bps >= 1048576) return `${(bps / 1048576).toFixed(1)} MB/s`;
+  if (bps >= 1024) return `${Math.round(bps / 1024)} KB/s`;
+  return bps > 0 ? `${Math.round(bps)} B/s` : "";
+}
+async function raceMirrorCandidates(candidates) {
+  if (candidates.length <= 1) return candidates;
+  const controllers = candidates.map(() => new AbortController());
+  const ranked = [];
+  await new Promise((resolve) => {
+    let settled = false;
+    let remaining = candidates.length;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      for (const c of controllers) {
+        try {
+          c.abort();
+        } catch {
+        }
+      }
+      resolve();
+    };
+    const guard = setTimeout(finish, 4500);
+    candidates.forEach((cand, idx) => {
+      const t0 = Date.now();
+      chromiumRequest(cand.url, {
+        method: "GET",
+        headers: {
+          "User-Agent": "TVBox-Desktop-Updater",
+          Range: "bytes=0-16383"
+        },
+        timeoutMs: 4200,
+        signal: controllers[idx].signal
+      }).then((res) => {
+        const ct = String(res?.headers?.["content-type"] || "").toLowerCase();
+        if (res?.ok && res.buffer && res.buffer.length > 0 && !ct.includes("text/html")) {
+          ranked.push({ cand, ms: Date.now() - t0 });
+          if (ranked.length === 1) finish();
+        }
+      }).catch(() => void 0).finally(() => {
+        remaining--;
+        if (remaining <= 0) finish();
+      });
+    });
+  });
+  if (!ranked.length) return candidates;
+  const winner = ranked[0].cand;
+  return [winner, ...candidates.filter((c) => c.url !== winner.url)];
+}
+async function downloadFastFromMirrors(rawUrl, { taskLabel = "更新包", validate, onProgress } = {}) {
+  const baseCandidates = buildMirrorCandidates(rawUrl);
+  onProgress?.({ stage: "downloading", percent: 2, text: `正在测速选择最快线路下载${taskLabel}…` });
+  const ordered = await raceMirrorCandidates(baseCandidates);
+  let lastErr = "";
+  for (let i = 0; i < ordered.length; i++) {
+    const { url, label } = ordered[i];
+    try {
+      const startedAt = Date.now();
+      let lastEmit = 0;
+      const res = await chromiumRequest(url, {
+        method: "GET",
+        headers: { "User-Agent": "TVBox-Desktop-Updater" },
+        timeoutMs: 0,
+        idleTimeoutMs: 35e3,
+        onProgress: ({ received, total }) => {
+          const now = Date.now();
+          if (now - lastEmit < 220 && (!total || received < total)) return;
+          lastEmit = now;
+          const elapsed = Math.max(0.25, (now - startedAt) / 1e3);
+          const spd = formatSpeedText(received / elapsed);
+          const gotMb = (received / 1048576).toFixed(received < 1048576 ? 2 : 1);
+          const spdPart = spd ? ` · ${spd}` : "";
+          if (total > 0) {
+            const pct = Math.min(99, Math.round(received * 100 / total));
+            const totalMb = (total / 1048576).toFixed(total < 1048576 ? 2 : 1);
+            onProgress?.({ stage: "downloading", percent: pct, text: `正在下载${taskLabel}… ${pct}% (${gotMb}/${totalMb} MB${spdPart} · ${label})` });
+          } else {
+            onProgress?.({ stage: "downloading", percent: 15, text: `正在下载${taskLabel}… ${gotMb} MB${spdPart} · ${label}` });
+          }
+        }
+      });
+      if (!res.ok || !res.buffer || !res.buffer.length) {
+        lastErr = `${label}: HTTP ${res.status || 0}`;
+        continue;
+      }
+      const checked = validate ? validate(res.buffer) : res.buffer;
+      return { buffer: checked, rawLength: res.buffer.length, label, url };
+    } catch (err) {
+      lastErr = `${label}: ${err?.message || String(err)}`;
+    }
+  }
+  throw new Error(`所有线路下载${taskLabel}失败（${lastErr || "网络超时"}）`);
+}
+function canApplyHotAsarUpdate(electronMajor) {
+  if (process.platform !== "win32") return { ok: false, reason: "non-win32" };
+  if (electronMajor) {
+    const curMajor = String(process.versions.electron || "").split(".")[0];
+    if (curMajor && String(electronMajor) !== curMajor) {
+      return { ok: false, reason: `electron-major-changed:${curMajor}->${electronMajor}` };
+    }
+  }
+  const resDir = process.resourcesPath || "";
+  const targetAsar = resDir ? node_path.join(resDir, "app.asar") : "";
+  if (!targetAsar || !node_fs.existsSync(targetAsar)) {
+    return { ok: false, reason: "no-app-asar" };
+  }
+  const probePath = node_path.join(resDir, `.tvbox-write-test-${Date.now()}`);
+  try {
+    node_fs.writeFileSync(probePath, "ok");
+    node_fs.unlinkSync(probePath);
+    return { ok: true, targetAsar };
+  } catch {
+    return { ok: false, reason: "readonly-install-dir" };
+  }
+}
+function spawnHotAsarSwapAndRestart(stagingAsar, targetAsar, exePath) {
+  const esc = (s) => String(s).replace(/'/g, "''");
+  const psScript = [
+    `$targetPid = ${process.pid}`,
+    `$src = '${esc(stagingAsar)}'`,
+    `$dst = '${esc(targetAsar)}'`,
+    `$bak = '${esc(targetAsar + ".bak")}'`,
+    `$exe = '${esc(exePath)}'`,
+    `try { Wait-Process -Id $targetPid -Timeout 15 -ErrorAction SilentlyContinue } catch {}`,
+    `Start-Sleep -Milliseconds 350`,
+    `$swapped = $false`,
+    `try { Copy-Item -LiteralPath $dst -Destination $bak -Force -ErrorAction SilentlyContinue } catch {}`,
+    `for ($i = 0; $i -lt 16; $i++) {`,
+    `  try {`,
+    `    Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop`,
+    `    $swapped = $true`,
+    `    break`,
+    `  } catch {`,
+    `    Start-Sleep -Milliseconds 300`,
+    `  }`,
+    `}`,
+    `if (-not $swapped -and (Test-Path -LiteralPath $bak)) {`,
+    `  try { Copy-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction SilentlyContinue } catch {}`,
+    `}`,
+    `Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue`,
+    `if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe }`
+  ].join("\n");
+  const encoded = Buffer.from(psScript, "utf16le").toString("base64");
+  const child = node_child_process.spawn(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+    { detached: true, stdio: "ignore", windowsHide: true }
+  );
+  child.unref();
+}
 function cmpSemverMain(a, b) {
   const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
   const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -5555,6 +5726,7 @@ async function checkForUpdate(curVer, curBuildId) {
         const setupAsset = assets.find((a) => /Setup.*\.exe$/i.test(a.name || ""));
         const portAsset = assets.find((a) => /Portable.*\.exe$/i.test(a.name || ""));
         const apkAsset = assets.find((a) => /\.apk$/i.test(a.name || ""));
+        const asarAsset = assets.find((a) => /\.asar\.gz$/i.test(a.name || ""));
         const verMatch = /v?(\d+\.\d+\.\d+)/.exec(setupAsset?.name || apkAsset?.name || data.tag_name || "");
         const ver = verMatch ? verMatch[1] : curVer;
         const shaMatch = /([0-9a-f]{7,40})/i.exec(data.body || "");
@@ -5570,6 +5742,10 @@ async function checkForUpdate(curVer, curBuildId) {
           notes: String(data.body || "").slice(0, 260),
           winSetupUrl: setupAsset?.browser_download_url || "",
           winPortableUrl: portAsset?.browser_download_url || "",
+          asarUrl: asarAsset?.browser_download_url || "",
+          asarSha256: "",
+          asarSize: Number(asarAsset?.size) || 0,
+          electronMajor: "",
           apkUrl: apkAsset?.browser_download_url || "",
           releaseUrl: data.html_url || `https://github.com/${UPDATE_REPO}/releases/tag/latest`
         };
@@ -5589,6 +5765,10 @@ async function checkForUpdate(curVer, curBuildId) {
         notes: String(data.notes || ""),
         winSetupUrl: data.winSetupUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/TVBox-Desktop-Setup-v${ver}.exe`,
         winPortableUrl: data.winPortableUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/TVBox-Desktop-Portable-v${ver}.exe`,
+        asarUrl: data.asarUrl || "",
+        asarSha256: String(data.asarSha256 || "").trim().toLowerCase(),
+        asarSize: Number(data.asarSize) || 0,
+        electronMajor: String(data.electronMajor || ""),
         apkUrl: data.apkUrl || `https://github.com/${UPDATE_REPO}/releases/download/latest/${data.apkAssetName || `TVBox-v${ver}.apk`}`,
         releaseUrl
       };
@@ -5598,10 +5778,13 @@ async function checkForUpdate(curVer, curBuildId) {
   }
   throw new Error(`检查更新失败：${lastErr || "网络不可达"}`);
 }
-async function downloadAndInstallUpdate(downloadUrl) {
-  if (!/^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(String(downloadUrl || ""))) {
-    throw new Error("无效的官方更新下载地址");
-  }
+async function downloadAndInstallUpdate(input) {
+  const opts = typeof input === "string" ? { url: input } : (input && typeof input === "object" ? input : {});
+  const exeUrl = String(opts.winSetupUrl || opts.url || "").trim();
+  const asarUrl = String(opts.asarUrl || "").trim();
+  const asarSha256 = String(opts.asarSha256 || "").trim().toLowerCase();
+  const electronMajor = String(opts.electronMajor || "").trim();
+  const isOfficialGithub = (u) => /^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(String(u || ""));
   const sendProg = (p) => {
     try {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -5610,42 +5793,68 @@ async function downloadAndInstallUpdate(downloadUrl) {
     } catch {
     }
   };
-  sendProg({ stage: "downloading", percent: 0, text: "正在连接下载更新安装包…" });
-  let lastEmit = 0;
-  const res = await chromiumRequest(downloadUrl, {
-    method: "GET",
-    headers: { "User-Agent": "TVBox-Desktop-Updater" },
-    timeoutMs: 0,
-    idleTimeoutMs: 45e3,
-    onProgress: ({ received, total }) => {
-      const now = Date.now();
-      if (now - lastEmit < 250 && (!total || received < total)) return;
-      lastEmit = now;
-      const gotMb = (received / 1048576).toFixed(1);
-      if (total > 0) {
-        const pct = Math.min(99, Math.round(received * 100 / total));
-        const totalMb = (total / 1048576).toFixed(1);
-        sendProg({ stage: "downloading", percent: pct, text: `正在下载更新安装包… ${pct}% (${gotMb} / ${totalMb} MB)` });
-      } else {
-        sendProg({ stage: "downloading", percent: 10, text: `正在下载更新安装包… ${gotMb} MB` });
+  // 优先走 ~1MB 增量热更新（app.asar.gz + SHA-256 校验 + 自动回滚），失败/只读/换底座时自动回退完整安装器
+  if (asarUrl && isOfficialGithub(asarUrl) && /^[0-9a-f]{64}$/.test(asarSha256)) {
+    const hotCheck = canApplyHotAsarUpdate(electronMajor);
+    if (hotCheck.ok) {
+      try {
+        const dl = await downloadFastFromMirrors(asarUrl, {
+          taskLabel: "增量热更包",
+          onProgress: sendProg,
+          validate: (gzBuf) => {
+            if (gzBuf.length < 100 * 1024 || gzBuf[0] !== 31 || gzBuf[1] !== 139) {
+              throw new Error("热更包格式无效");
+            }
+            const rawAsar = node_zlib.gunzipSync(gzBuf);
+            if (rawAsar.length < 200 * 1024 || rawAsar[0] !== 4 || rawAsar[1] !== 0 || rawAsar[2] !== 0 || rawAsar[3] !== 0) {
+              throw new Error("解压后的 app.asar 文件头无效");
+            }
+            const digest = node_crypto.createHash("sha256").update(rawAsar).digest("hex");
+            if (digest !== asarSha256) {
+              throw new Error(`SHA-256 校验不匹配（${digest.slice(0, 8)}）`);
+            }
+            return rawAsar;
+          }
+        });
+        const stagingAsar = node_path.join(node_os.tmpdir(), `tvbox-hot-update-${Date.now()}.asar`);
+        node_fs.writeFileSync(stagingAsar, dl.buffer);
+        sendProg({ stage: "launching", percent: 100, text: "校验通过，正在自动替换并重启…" });
+        spawnHotAsarSwapAndRestart(stagingAsar, hotCheck.targetAsar, process.execPath);
+        setTimeout(() => {
+          electron.app.quit();
+        }, 450);
+        return { ok: true, mode: "hot-asar", path: stagingAsar, size: dl.rawLength };
+      } catch (hotErr) {
+        if (!exeUrl || !isOfficialGithub(exeUrl)) throw hotErr;
+        sendProg({ stage: "downloading", percent: 0, text: `增量热更未就绪（${hotErr?.message || "切换兜底"}），自动切换完整安装器…` });
       }
     }
+  }
+  if (!isOfficialGithub(exeUrl)) {
+    throw new Error("无效的官方更新下载地址");
+  }
+  const dlExe = await downloadFastFromMirrors(exeUrl, {
+    taskLabel: "完整安装包",
+    onProgress: sendProg,
+    validate: (buf) => {
+      if (buf.length < 5 * 1024 * 1024) {
+        throw new Error(`安装包大小异常（${buf.length} 字节）`);
+      }
+      if (buf[0] !== 77 || buf[1] !== 90) {
+        throw new Error("下载的文件不是有效的 Windows 安装程序");
+      }
+      return buf;
+    }
   });
-  if (!res.ok || !res.buffer || res.buffer.length < 5 * 1024 * 1024) {
-    throw new Error(`下载安装包失败（HTTP ${res.status}，大小 ${res.buffer?.length || 0}）`);
-  }
-  if (res.buffer[0] !== 77 || res.buffer[1] !== 90) {
-    throw new Error("下载的文件不是有效的 Windows 安装程序");
-  }
   const targetExe = node_path.join(node_os.tmpdir(), `TVBox-Desktop-Setup-${Date.now()}.exe`);
-  node_fs.writeFileSync(targetExe, res.buffer);
+  node_fs.writeFileSync(targetExe, dlExe.buffer);
   sendProg({ stage: "launching", percent: 100, text: "下载完成，正在启动安装器…" });
   const child = node_child_process.spawn(targetExe, [], { detached: true, stdio: "ignore" });
   child.unref();
   setTimeout(() => {
     electron.app.quit();
   }, 600);
-  return { ok: true, path: targetExe, size: res.buffer.length };
+  return { ok: true, mode: "installer", path: targetExe, size: dlExe.buffer.length };
 }
 function registerIpc() {
   const buildInfo = readBuildInfoMain();

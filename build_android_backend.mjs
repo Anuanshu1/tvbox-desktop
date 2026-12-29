@@ -348,13 +348,15 @@ window.api = {
       };
       const urls = [
         'https://github.com/Anuanshu1/tvbox-desktop/releases/download/latest/version.json?t=' + Date.now(),
+        'https://gh-proxy.com/https://github.com/Anuanshu1/tvbox-desktop/releases/download/latest/version.json?t=' + Date.now(),
+        'https://ghfast.top/https://github.com/Anuanshu1/tvbox-desktop/releases/download/latest/version.json?t=' + Date.now(),
         'https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/version.json?t=' + Date.now(),
         'https://cdn.jsdelivr.net/gh/Anuanshu1/tvbox-desktop@main/version.json?t=' + Date.now()
       ];
       let lastErr = '';
       for (const u of urls) {
         try {
-          const text = await fetchText(u, { timeout: 7 });
+          const text = await fetchText(u, { timeout: 6 });
           const data = JSON.parse(text);
           const ver = String(data.version || curVer).replace(/^v/i, '');
           const buildId = String(data.buildId || '').slice(0, 7);
@@ -377,13 +379,52 @@ window.api = {
       }
       throw new Error('检查更新失败：' + lastErr);
     },
-    install: async (url) => {
-      if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openExternal === 'function') {
-        globalThis.AndroidHost.openExternal(String(url));
-      } else {
-        window.open(url, '_blank');
+    install: async (input) => {
+      const rawUrl = typeof input === 'string' ? input : String(input?.apkUrl || input?.url || '');
+      if (!rawUrl) throw new Error('无效的更新地址');
+      let bestUrl = rawUrl;
+      if (/^https:\\/\\/github\\.com\\//i.test(rawUrl)) {
+        const candidates = [
+          'https://gh-proxy.com/' + rawUrl,
+          'https://ghfast.top/' + rawUrl,
+          rawUrl
+        ];
+        try {
+          bestUrl = await new Promise((resolve) => {
+            let done = false;
+            let left = candidates.length;
+            const finish = (u) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              resolve(u);
+            };
+            const timer = setTimeout(() => finish(candidates[0]), 3200);
+            candidates.forEach((cand) => {
+              callNativeFetchBridge(cand, { method: 'GET', headers: { Range: 'bytes=0-63' } }, 3000)
+                .then((res) => {
+                  const body = String(res?.body || '');
+                  if (res && res.status >= 200 && res.status < 300 && !/^\\s*<!doctype|^\\s*<html/i.test(body)) {
+                    finish(cand);
+                  }
+                })
+                .catch(() => {})
+                .finally(() => {
+                  left--;
+                  if (left <= 0) finish(rawUrl);
+                });
+            });
+          });
+        } catch (_) {
+          bestUrl = rawUrl;
+        }
       }
-      return { ok: true };
+      if (globalThis.AndroidHost && typeof globalThis.AndroidHost.openExternal === 'function') {
+        globalThis.AndroidHost.openExternal(String(bestUrl));
+      } else {
+        window.open(bestUrl, '_blank');
+      }
+      return { ok: true, url: bestUrl };
     },
     onProgress: () => () => {}
   },

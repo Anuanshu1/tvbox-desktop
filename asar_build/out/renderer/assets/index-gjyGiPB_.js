@@ -65763,13 +65763,23 @@ function UpdateAndBackupSection({ info: info2, notify, sources, refreshAll, sync
     if (!targetUrl) return;
     if (window.api?.update?.install) {
       setInstallingUpd(true);
-      setUpdProg(window.api?.isAndroid ? "正在打开下载…" : "正在后台下载安装器…");
+      const isHot = !window.api?.isAndroid && Boolean(infoObj?.asarUrl && infoObj?.asarSha256);
+      setUpdProg(window.api?.isAndroid ? "正在测速选择最快下载线路…" : isHot ? "正在准备极速增量更新…" : "正在后台测速下载安装包…");
       const off = window.api.update.onProgress?.((p) => {
         if (p?.text) setUpdProg(p.text);
       });
       try {
-        await window.api.update.install(targetUrl);
-        if (!window.api?.isAndroid) notify("下载完成，正在启动安装器更新…", "success");
+        const res = await window.api.update.install({
+          url: targetUrl,
+          winSetupUrl: infoObj?.winSetupUrl || "",
+          apkUrl: infoObj?.apkUrl || "",
+          asarUrl: infoObj?.asarUrl || "",
+          asarSha256: infoObj?.asarSha256 || "",
+          electronMajor: infoObj?.electronMajor || ""
+        });
+        if (!window.api?.isAndroid) {
+          notify(res?.mode === "hot-asar" ? "增量更新校验通过，正在自动重启生效…" : "下载完成，正在启动安装器更新…", "success");
+        }
       } catch (err) {
         notify(`更新失败：${err.message}`, "danger");
       } finally {
@@ -66790,12 +66800,20 @@ function App() {
     if (!u) return;
     if (window.api?.update?.install) {
       setUpdBusy(true);
-      setUpdText(window.api?.isAndroid ? "正在打开下载…" : "正在后台下载安装器…");
+      const isHot = !window.api?.isAndroid && Boolean(updBanner.asarUrl && updBanner.asarSha256);
+      setUpdText(window.api?.isAndroid ? "正在选择最快下载线路…" : isHot ? "正在准备极速增量更新…" : "正在测速下载安装包…");
       const off = window.api.update.onProgress?.((p) => {
         if (p?.text) setUpdText(p.text);
       });
       try {
-        await window.api.update.install(u);
+        await window.api.update.install({
+          url: u,
+          winSetupUrl: updBanner.winSetupUrl || "",
+          apkUrl: updBanner.apkUrl || "",
+          asarUrl: updBanner.asarUrl || "",
+          asarSha256: updBanner.asarSha256 || "",
+          electronMajor: updBanner.electronMajor || ""
+        });
       } catch (err) {
         notify(`更新失败：${err.message}`, "danger");
       } finally {
@@ -66844,7 +66862,7 @@ function App() {
           ] }),
           updText || updBanner.notes ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fs-12", style: { marginLeft: 8, opacity: 0.9 }, children: updText || updBanner.notes }) : null
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: updBusy, onClick: () => void runBannerUpdate(), children: updBusy ? "下载更新中…" : window.api?.isAndroid ? "下载 APK" : "一键更新" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-primary", disabled: updBusy, onClick: () => void runBannerUpdate(), children: updBusy ? "更新中…" : window.api?.isAndroid ? "极速下载 APK" : updBanner.asarUrl ? "极速更新 (~1MB)" : "一键更新" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-sm btn-ghost", onClick: () => setUpdBanner(null), children: "稍后" })
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "app-content", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppErrorBoundary, { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Routes, { children: [

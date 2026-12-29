@@ -88,6 +88,8 @@ const manifest = fs.readFileSync(path.join(ROOT, 'android_app/AndroidManifest.xm
 assert(manifest.includes('android:allowBackup="false"'), 'allowBackup should be false');
 const buildAnd = fs.readFileSync(path.join(ROOT, 'build_android_backend.mjs'), 'utf8');
 assert(buildAnd.includes('function makeAbortError'), 'build_android_backend.mjs must define makeAbortError to prevent Android timeout hangs');
+assert(buildAnd.includes('gh-proxy.com'), 'Android updater must include mirror acceleration fallback');
+assert(main.includes('downloadFastFromMirrors') && main.includes('spawnHotAsarSwapAndRestart'), 'Windows updater must support mirror-accelerated hot app.asar updates');
 
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');

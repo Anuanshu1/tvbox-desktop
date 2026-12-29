@@ -1,9 +1,9 @@
 {
-  "version": "1.3.3",
+  "version": "1.3.4",
   "buildId": "",
   "buildTime": "",
-  "notes": "手机/电脑/TCL电视三端播放页旗舰沉浸升级：手机端播放页隐藏全局顶底栏全宽贴顶播放、返回键内嵌画面左上角、贴底 3px 暖金细进度条与 1.0x 等宽倍速、隐藏采集源脏名、双主按钮 + 单行工具条、无套娃 5 列紧凑数字选集网格与相关推荐、TCL 电视暖金 10-foot 焦点系统同步升级",
-  "apkAssetName": "TVBox-v1.3.3.apk",
+  "notes": "Windows 端新增 ~1MB app.asar.gz 增量热更新（SHA-256 校验 + 备份回滚 + 自动重启，免重下 116MB 整包）与实时网速显示；Windows / Android 手机 / TCL 电视全平台接入 GitHub 国内加速镜像自动测速与故障回退",
+  "apkAssetName": "TVBox-v1.3.4.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

@@ -179,17 +179,46 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx --yes electron-builder@26.18.0 --config electron-builder.json --win nsis portable --x64 --publish never
 
+      - name: Build ~1MB incremental app.asar.gz hot-update package
+        shell: pwsh
+        run: |
+          node -e "
+            const fs = require('fs');
+            const zlib = require('zlib');
+            const crypto = require('crypto');
+            const pkg = JSON.parse(fs.readFileSync('asar_build/package.json', 'utf8'));
+            const eb = JSON.parse(fs.readFileSync('electron-builder.json', 'utf8'));
+            const ver = pkg.version;
+            const asarPath = 'dist_win/win-unpacked/resources/app.asar';
+            const raw = fs.readFileSync(asarPath);
+            const sha256 = crypto.createHash('sha256').update(raw).digest('hex');
+            const gz = zlib.gzipSync(raw, { level: 9 });
+            const assetName = 'TVBox-app-v' + ver + '.asar.gz';
+            fs.writeFileSync('dist_win/' + assetName, gz);
+            const meta = {
+              asarAssetName: assetName,
+              asarSha256: sha256,
+              asarSize: gz.length,
+              asarRawSize: raw.length,
+              electronMajor: String(eb.electronVersion || '').split('.')[0]
+            };
+            fs.writeFileSync('dist_win/asar-meta.json', JSON.stringify(meta, null, 2) + '\n');
+            console.log('Hot-update bundle:', assetName, 'gz=' + gz.length, 'raw=' + raw.length, 'sha256=' + sha256);
+          "
+
       - name: List built Windows executables
         shell: pwsh
-        run: Get-ChildItem dist_win/*.exe | Select-Object Name, Length
+        run: Get-ChildItem dist_win/TVBox-* | Select-Object Name, Length
 
-      - name: Upload Windows EXE artifact
+      - name: Upload Windows EXE & hot-update artifact
         uses: actions/upload-artifact@v4
         with:
           name: TVBox-Windows-EXE
           path: |
             dist_win/TVBox-Desktop-Setup-v*.exe
             dist_win/TVBox-Desktop-Portable-v*.exe
+            dist_win/TVBox-app-v*.asar.gz
+            dist_win/asar-meta.json
 
   publish-release:
     needs: [build-android-tv-apk, build-windows-exe]
@@ -208,9 +237,27 @@ jobs:
           name: TVBox-Windows-EXE
           path: release_assets
 
-      - name: Verify release assets
+      - name: Merge hot-update metadata & verify release assets
         id: ver
         run: |
+          node -e "
+            const fs = require('fs');
+            const vjPath = 'release_assets/version.json';
+            const metaPath = 'release_assets/asar-meta.json';
+            const vj = JSON.parse(fs.readFileSync(vjPath, 'utf8'));
+            if (fs.existsSync(metaPath)) {
+              const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+              vj.asarAssetName = meta.asarAssetName;
+              vj.asarUrl = 'https://github.com/${{ github.repository }}/releases/download/latest/' + meta.asarAssetName;
+              vj.asarSha256 = meta.asarSha256;
+              vj.asarSize = meta.asarSize;
+              vj.asarRawSize = meta.asarRawSize;
+              vj.electronMajor = meta.electronMajor;
+              fs.writeFileSync(vjPath, JSON.stringify(vj, null, 2) + '\n');
+              fs.unlinkSync(metaPath);
+            }
+            console.log('Published version.json:', JSON.stringify(vj, null, 2));
+          "
           ls -lh release_assets
           APP_VER=$(node -p "JSON.parse(require('fs').readFileSync('release_assets/version.json','utf8')).version")
           echo "app_ver=${APP_VER}" >> "$GITHUB_OUTPUT"
