@@ -24,17 +24,54 @@ function resolveUrl(base, rel) {
   }
 }
 
-// 6-signal M3U8 ad filter for offline downloads (strips ads before downloading segments)
+function isPrivateLanHost(host) {
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  return false;
+}
+
+function assertSafeRemoteUrl(rawUrl) {
+  const u = new URL(String(rawUrl || ""));
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw new Error("仅允许 http/https 协议");
+  }
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    h === "localhost" ||
+    h === "::1" ||
+    h === "::" ||
+    h.startsWith("127.") ||
+    h.startsWith("169.254.") ||
+    h.startsWith("::ffff:127.") ||
+    h.startsWith("::ffff:169.254.") ||
+    h.startsWith("fe80:") ||
+    h === "0.0.0.0"
+  ) {
+    throw new Error("禁止访问本地回环或内网元数据地址");
+  }
+  return u.toString();
+}
+
+// 6-signal M3U8 ad filter for offline downloads (strips ads before downloading segments, preserving original mediaSeq for AES-128 IV!)
 function filterM3u8ForDownload(text, baseUrl, level = "balanced") {
   const lines = String(text || "").split(/\r?\n/);
   const blocks = [[]];
   let curKey = null;
   let curMap = null;
   let pendingDur = 0;
+  let mediaSeq = 0;
+  let rawSegCounter = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i].trim();
     if (!ln) continue;
+    if (ln.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+      const mSeq = /#EXT-X-MEDIA-SEQUENCE:\s*(\d+)/i.exec(ln);
+      if (mSeq) mediaSeq = parseInt(mSeq[1], 10) || 0;
+      continue;
+    }
     if (ln.startsWith("#EXT-X-DISCONTINUITY")) {
       if (blocks[blocks.length - 1].length > 0) blocks.push([]);
       continue;
@@ -67,7 +104,8 @@ function filterM3u8ForDownload(text, baseUrl, level = "balanced") {
       url: segUrl,
       dur: pendingDur,
       key: curKey,
-      map: curMap
+      map: curMap,
+      mediaSeq: mediaSeq + rawSegCounter++
     });
     pendingDur = 0;
   }
@@ -221,7 +259,28 @@ function createV14Features(ctx) {
   const downloadsFile = () => path.join(electron.app.getPath("userData"), "downloads.json");
   let downloadsList = [];
   const activeControllers = new Map();
+  const pendingDownloadQueue = [];
+  let activeDownloadCount = 0;
+  const MAX_CONCURRENT_DOWNLOADS = 2;
   let ffmpegAvailable = null;
+
+  function drainDownloadQueue() {
+    while (activeDownloadCount < MAX_CONCURRENT_DOWNLOADS && pendingDownloadQueue.length > 0) {
+      const job = pendingDownloadQueue.shift();
+      if (!job || job.cancelled || job.item.status === "paused") continue;
+      activeDownloadCount++;
+      job.item.status = "downloading";
+      job.item.speedText = "准备中…";
+      emitDownloadUpdate({ ...job.item });
+      const ac = new AbortController();
+      activeControllers.set(job.item.id, ac);
+      void runDownloadTask(job.item, job.outDir, job.baseName, ac.signal).finally(() => {
+        activeControllers.delete(job.item.id);
+        activeDownloadCount = Math.max(0, activeDownloadCount - 1);
+        drainDownloadQueue();
+      });
+    }
+  }
 
   function defaultDownloadDir() {
     try {
@@ -257,7 +316,15 @@ function createV14Features(ctx) {
     } catch {
       downloadsList = [];
     }
-    getDownloadDirSync();
+    const dir = getDownloadDirSync();
+    // Clean any orphaned temp segment directories from previous crashes
+    try {
+      for (const ent of fs.readdirSync(dir)) {
+        if (ent.startsWith(".tmp_")) {
+          fs.rmSync(path.join(dir, ent), { recursive: true, force: true });
+        }
+      }
+    } catch {}
     return downloadsList;
   }
 
@@ -297,8 +364,7 @@ function createV14Features(ctx) {
 
   async function startDownload(input) {
     if (!downloadsList.length) loadDownloads();
-    const url = String(input?.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error("仅支持下载 http/https 视频地址");
+    const url = assertSafeRemoteUrl(String(input?.url || "").trim());
     const vodName = String(input?.vodName || "未知影片").trim();
     const epName = String(input?.epName || "正片").trim();
     const referer = String(input?.referer || "").trim();
@@ -308,12 +374,12 @@ function createV14Features(ctx) {
     const id = crypto.createHash("sha1").update(`${url}::${vodName}::${epName}`).digest("hex").slice(0, 14);
 
     const existing = downloadsList.find((d) => d.id === id);
-    if (existing && existing.status === "downloading") {
+    if (existing && (existing.status === "downloading" || existing.status === "pending")) {
       return existing;
     }
 
     const outDir = getDownloadDirSync();
-    const baseName = safeFileName(`${vodName} - ${epName}`);
+    const baseName = `${safeFileName(`${vodName} - ${epName}`)}_${id.slice(0, 6)}`;
     const item = {
       id,
       vodName,
@@ -323,13 +389,13 @@ function createV14Features(ctx) {
       vodId,
       url,
       referer,
-      status: "downloading",
+      status: activeDownloadCount >= MAX_CONCURRENT_DOWNLOADS ? "pending" : "downloading",
       percent: 0,
       doneSegs: 0,
       totalSegs: 0,
       bytes: 0,
       totalBytes: 0,
-      speedText: "准备中…",
+      speedText: activeDownloadCount >= MAX_CONCURRENT_DOWNLOADS ? "排队等待中…" : "准备中…",
       adsRemoved: 0,
       removedSec: 0,
       filePath: "",
@@ -344,12 +410,8 @@ function createV14Features(ctx) {
     persistDownloads();
     emitDownloadUpdate(item);
 
-    const ac = new AbortController();
-    activeControllers.set(id, ac);
-
-    void runDownloadTask(item, outDir, baseName, ac.signal).finally(() => {
-      activeControllers.delete(id);
-    });
+    pendingDownloadQueue.push({ item, outDir, baseName, cancelled: false });
+    drainDownloadQueue();
     return item;
   }
 
@@ -456,12 +518,14 @@ function createV14Features(ctx) {
             if (!buf) throw lastErr || new Error(`分片 #${i + 1} 下载失败`);
 
             if (seg.key && seg.key.method === "AES-128" && seg.key.uri) {
+              assertSafeRemoteUrl(seg.key.uri);
               const keyBuf = await getKeyBuf(seg.key.uri);
+              const seqNum = Number.isFinite(seg.mediaSeq) ? seg.mediaSeq : i;
               const ivBuf = seg.key.ivHex
                 ? Buffer.from(seg.key.ivHex.padStart(32, "0").slice(-32), "hex")
                 : (() => {
                     const b = Buffer.alloc(16);
-                    b.writeUInt32BE(i, 12);
+                    b.writeUInt32BE(seqNum >>> 0, 12);
                     return b;
                   })();
               const dec = crypto.createDecipheriv("aes-128-cbc", keyBuf, ivBuf);
@@ -586,10 +650,13 @@ function createV14Features(ctx) {
   }
 
   function cancelDownload(id) {
+    for (const job of pendingDownloadQueue) {
+      if (job.item.id === id) job.cancelled = true;
+    }
     const ac = activeControllers.get(id);
     if (ac) ac.abort();
     const item = downloadsList.find((d) => d.id === id);
-    if (item && item.status === "downloading") {
+    if (item && (item.status === "downloading" || item.status === "pending")) {
       item.status = "paused";
       item.speedText = "";
       persistDownloads();
@@ -660,8 +727,7 @@ function createV14Features(ctx) {
   }
 
   async function fetchOnlineSubtitleVtt(subUrl) {
-    const u = String(subUrl || "").trim();
-    if (!/^https?:\/\//i.test(u)) throw new Error("无效字幕地址");
+    const u = assertSafeRemoteUrl(subUrl);
     const res = await chromiumRequest(u, {
       method: "GET",
       headers: { "User-Agent": "TemporaryUserAgent" },
@@ -865,6 +931,10 @@ function createV14Features(ctx) {
   }
 
   async function castToDlna(controlUrl, mediaUrl, title = "TVBox") {
+    const parsedCtrl = new URL(String(controlUrl || ""));
+    if (parsedCtrl.protocol !== "http:" || !isPrivateLanHost(parsedCtrl.hostname)) {
+      throw new Error("出于安全限制，DLNA 投屏仅允许局域网设备地址");
+    }
     const escXml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     let targetUrl = String(mediaUrl || "");
     if (/^http:\/\/127\.0\.0\.1:/i.test(targetUrl)) {
@@ -912,15 +982,24 @@ function createV14Features(ctx) {
   }
 
   async function handoffToLanTvbox(targetUrl, payload) {
-    let base = String(targetUrl || "").trim().replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(base)) base = `http://${base}`;
-    const res = await chromiumRequest(`${base}/remote/push`, {
+    let raw = String(targetUrl || "").trim();
+    if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+    const parsed = new URL(raw);
+    if (!isPrivateLanHost(parsed.hostname) && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
+      throw new Error("出于安全限制，跨端接力仅允许局域网内设备");
+    }
+    const tok = parsed.searchParams.get("token") || "";
+    const pushUrl = `${parsed.origin}/remote/push${tok ? `?token=${encodeURIComponent(tok)}` : ""}`;
+    const res = await chromiumRequest(pushUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(tok ? { "X-TVBox-Token": tok } : {})
+      },
       body: JSON.stringify(payload || {}),
       timeoutMs: 6000
     });
-    if (!res.ok) throw new Error(`接力连接失败 HTTP ${res.status}`);
+    if (!res.ok) throw new Error(res.status === 401 ? "配对凭证无效，请粘贴目标设备带 token 的完整扫码链接" : `接力连接失败 HTTP ${res.status}`);
     return { ok: true };
   }
 
@@ -1073,4 +1152,4 @@ function createV14Features(ctx) {
   };
 }
 
-module.exports = { createV14Features, filterM3u8ForDownload, srtOrAssToVtt };
+module.exports = { createV14Features, filterM3u8ForDownload, srtOrAssToVtt, assertSafeRemoteUrl, isPrivateLanHost };

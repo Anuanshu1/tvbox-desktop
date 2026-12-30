@@ -589,16 +589,20 @@ window.api = {
       let alive = true;
       const tick = async () => {
         if (!alive) return;
+        let hasActive = false;
         try {
           const r = await fetch('/api/download/list');
           if (r.ok) {
             const list = await r.json();
             if (Array.isArray(list)) {
-              for (const item of list) cb(item);
+              for (const item of list) {
+                if (item.status === 'downloading' || item.status === 'pending') hasActive = true;
+                cb(item);
+              }
             }
           }
         } catch {}
-        if (alive) setTimeout(tick, 900);
+        if (alive) setTimeout(tick, hasActive ? 850 : 5000);
       };
       const timer = setTimeout(tick, 600);
       return () => { alive = false; clearTimeout(timer); };
@@ -741,14 +745,20 @@ window.api = {
       return { ok: true };
     },
     handoff: async (targetUrl, payload) => {
-      let base = String(targetUrl || '').trim().replace(/\\/+$/, '');
-      if (!/^https?:\\/\\//i.test(base)) base = 'http://' + base;
-      const res = await callNativeFetchBridge(base + '/remote/push', {
+      let raw = String(targetUrl || '').trim();
+      if (!/^https?:\\/\\//i.test(raw)) raw = 'http://' + raw;
+      const parsed = new URL(raw);
+      const h = parsed.hostname.toLowerCase();
+      const isLan = /^10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^192\\.168\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}$/.test(h);
+      if (!isLan) throw new Error('出于安全限制，跨端接力仅允许局域网设备');
+      const tok = parsed.searchParams.get('token') || '';
+      const pushUrl = parsed.origin + '/remote/push' + (tok ? '?token=' + encodeURIComponent(tok) : '');
+      const res = await callNativeFetchBridge(pushUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'X-TVBox-Token': tok } : {}),
         body: JSON.stringify(payload || {})
       }, 6000);
-      if (!res || res.status < 200 || res.status >= 300) throw new Error('接力连接失败');
+      if (!res || res.status < 200 || res.status >= 300) throw new Error(res?.status === 401 ? '配对凭证无效，请使用完整扫码链接' : '接力连接失败');
       return { ok: true };
     }
   },

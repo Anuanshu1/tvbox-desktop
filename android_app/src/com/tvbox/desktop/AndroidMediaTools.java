@@ -65,7 +65,46 @@ public class AndroidMediaTools {
         if (!base.exists()) base.mkdirs();
         this.outDir = base;
         this.metaFile = new File(this.context.getFilesDir(), "downloads_meta.json");
+        cleanOrphanTmpDirs();
         loadMeta();
+    }
+
+    private void cleanOrphanTmpDirs() {
+        try {
+            File[] list = outDir.listFiles();
+            if (list != null) {
+                for (File f : list) {
+                    if (f.isDirectory() && f.getName().startsWith(".tmp_")) deleteTree(f);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public void shutdown() {
+        for (AtomicBoolean flag : cancelFlags.values()) flag.set(true);
+        cancelFlags.clear();
+        dlPool.shutdownNow();
+    }
+
+    private static boolean isPrivateLanHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.matches("^10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
+                || h.matches("^192\\.168\\.\\d{1,3}\\.\\d{1,3}$")
+                || h.matches("^172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}$");
+    }
+
+    private static void assertSafeRemoteUrl(String urlStr) throws IOException {
+        URL u = new URL(urlStr);
+        String sch = u.getProtocol();
+        if (!"http".equalsIgnoreCase(sch) && !"https".equalsIgnoreCase(sch)) {
+            throw new IOException("仅允许 http/https 协议");
+        }
+        String h = u.getHost() != null ? u.getHost().toLowerCase(Locale.ROOT) : "";
+        if (h.isEmpty() || "localhost".equals(h) || "::1".equals(h) || "[::1]".equals(h)
+                || h.startsWith("127.") || h.startsWith("169.254.") || "0.0.0.0".equals(h)) {
+            throw new IOException("禁止访问本地回环或内网元数据地址");
+        }
     }
 
     public File getOutDir() {
@@ -235,7 +274,7 @@ public class AndroidMediaTools {
         String id = item.optString("id");
         String url = item.optString("url");
         String referer = item.optString("referer", "");
-        String baseName = safeName(item.optString("vodName", "video") + " - " + item.optString("epName", "ep"));
+        String baseName = safeName(item.optString("vodName", "video") + " - " + item.optString("epName", "ep")) + "_" + id.substring(0, Math.min(6, id.length()));
         long startMs = System.currentTimeMillis();
         try {
             boolean isM3u8 = url.toLowerCase(Locale.ROOT).contains(".m3u8");
@@ -320,10 +359,11 @@ public class AndroidMediaTools {
                                     if (seg.ivHex != null && !seg.ivHex.isEmpty()) {
                                         iv = hexToBytes16(seg.ivHex);
                                     } else {
-                                        iv[12] = (byte) ((idx >>> 24) & 0xff);
-                                        iv[13] = (byte) ((idx >>> 16) & 0xff);
-                                        iv[14] = (byte) ((idx >>> 8) & 0xff);
-                                        iv[15] = (byte) (idx & 0xff);
+                                        int seqVal = seg.mediaSeq >= 0 ? seg.mediaSeq : idx;
+                                        iv[12] = (byte) ((seqVal >>> 24) & 0xff);
+                                        iv[13] = (byte) ((seqVal >>> 16) & 0xff);
+                                        iv[14] = (byte) ((seqVal >>> 8) & 0xff);
+                                        iv[15] = (byte) (seqVal & 0xff);
                                     }
                                     Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
                                     cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
@@ -551,6 +591,10 @@ public class AndroidMediaTools {
     }
 
     public void castToDlna(String controlUrl, String mediaUrl, String title) throws Exception {
+        URL ctrlU = new URL(controlUrl);
+        if (!"http".equalsIgnoreCase(ctrlU.getProtocol()) || !isPrivateLanHost(ctrlU.getHost())) {
+            throw new SecurityException("出于安全限制，DLNA 投屏仅允许局域网设备");
+        }
         String escTitle = escXml(title != null ? title : "TVBox");
         String escUrl = escXml(mediaUrl);
         String setBody = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
@@ -592,6 +636,7 @@ public class AndroidMediaTools {
         String keyUri;
         String ivHex;
         String mapUrl;
+        int mediaSeq = -1;
     }
 
     static class M3u8Plan {
@@ -608,6 +653,7 @@ public class AndroidMediaTools {
     private static HttpURLConnection openConn(String urlStr, String referer, int timeoutMs) throws IOException {
         String cur = urlStr;
         for (int i = 0; i < 6; i++) {
+            assertSafeRemoteUrl(cur);
             HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(timeoutMs);
@@ -677,10 +723,17 @@ public class AndroidMediaTools {
         String curIvHex = null;
         String curMap = null;
         double pendingDur = 0;
+        int mediaSeqBase = 0;
+        int rawSegIdx = 0;
         String[] lines = text.split("\\r?\\n");
         for (String raw : lines) {
             String ln = raw.trim();
             if (ln.isEmpty()) continue;
+            if (ln.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+                Matcher ms = Pattern.compile("#EXT-X-MEDIA-SEQUENCE:\\s*(\\d+)", Pattern.CASE_INSENSITIVE).matcher(ln);
+                if (ms.find()) try { mediaSeqBase = Integer.parseInt(ms.group(1)); } catch (Throwable ignored) {}
+                continue;
+            }
             if (ln.startsWith("#EXT-X-DISCONTINUITY")) {
                 if (!blocks.get(blocks.size() - 1).isEmpty()) blocks.add(new ArrayList<>());
                 continue;
@@ -715,6 +768,7 @@ public class AndroidMediaTools {
                 seg.keyUri = curKeyUri;
                 seg.ivHex = curIvHex;
                 seg.mapUrl = curMap;
+                seg.mediaSeq = mediaSeqBase + (rawSegIdx++);
                 blocks.get(blocks.size() - 1).add(seg);
             } catch (Throwable ignored) {}
             pendingDur = 0;

@@ -164,10 +164,17 @@ public class LocalServer {
         return "127.0.0.1";
     }
 
+    private volatile String remoteToken = "";
+
     public synchronized String startRemoteServer() throws IOException {
         if (remoteRunning && remoteSocket != null && !remoteSocket.isClosed()) {
-            return "http://" + getLanIpv4() + ":" + remotePort + "/";
+            return "http://" + getLanIpv4() + ":" + remotePort + "/?token=" + remoteToken;
         }
+        byte[] rnd = new byte[6];
+        new java.security.SecureRandom().nextBytes(rnd);
+        StringBuilder tokSb = new StringBuilder();
+        for (byte b : rnd) tokSb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        remoteToken = tokSb.toString();
         remoteSocket = new ServerSocket(0, 16, InetAddress.getByName("0.0.0.0"));
         remotePort = remoteSocket.getLocalPort();
         remoteRunning = true;
@@ -183,11 +190,12 @@ public class LocalServer {
                 }
             }
         });
-        return "http://" + getLanIpv4() + ":" + remotePort + "/";
+        return "http://" + getLanIpv4() + ":" + remotePort + "/?token=" + remoteToken;
     }
 
     public synchronized void stopRemoteServer() {
         remoteRunning = false;
+        remoteToken = "";
         try {
             if (remoteSocket != null) remoteSocket.close();
         } catch (IOException ignored) {}
@@ -204,24 +212,57 @@ public class LocalServer {
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) return;
             String method = parts[0].toUpperCase(Locale.ROOT);
-            String path = parts[1];
+            String rawTarget = parts[1];
+            int qIdx = rawTarget.indexOf('?');
+            String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
+            Map<String, String> rQuery = parseQuery(qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "");
             int contentLength = 0;
+            String headerToken = "";
             String hLine;
             while ((hLine = readLine(in)) != null && !hLine.isEmpty()) {
                 int colon = hLine.indexOf(':');
-                if (colon > 0 && "content-length".equalsIgnoreCase(hLine.substring(0, colon).trim())) {
-                    try { contentLength = Integer.parseInt(hLine.substring(colon + 1).trim()); } catch (NumberFormatException ignored) {}
+                if (colon > 0) {
+                    String hk = hLine.substring(0, colon).trim();
+                    String hv = hLine.substring(colon + 1).trim();
+                    if ("content-length".equalsIgnoreCase(hk)) {
+                        try { contentLength = Integer.parseInt(hv); } catch (NumberFormatException ignored) {}
+                    } else if ("x-tvbox-token".equalsIgnoreCase(hk)) {
+                        headerToken = hv;
+                    }
                 }
             }
+            String reqTok = !headerToken.isEmpty() ? headerToken : (rQuery.get("token") != null ? rQuery.get("token") : "");
+            if (remoteToken.isEmpty() || !remoteToken.equals(reqTok)) {
+                sendText(out, 401, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"未授权访问，请扫描二维码访问\"}");
+                return;
+            }
             if ("POST".equals(method) && path.startsWith("/remote/push")) {
-                byte[] body = (contentLength > 0 && contentLength < 65536) ? readExact(in, contentLength) : new byte[0];
+                if (contentLength <= 0 || contentLength > 16384) {
+                    sendText(out, 400, "application/json; charset=utf-8", "{\"ok\":false}");
+                    return;
+                }
+                byte[] body = readExact(in, contentLength);
                 String payload = new String(body, StandardCharsets.UTF_8);
+                JSONObject obj = new JSONObject(payload);
+                String cmdType = obj.optString("type", "");
+                if (!"search".equals(cmdType) && !"source".equals(cmdType) && !"play".equals(cmdType) && !"media".equals(cmdType)) {
+                    sendText(out, 400, "application/json; charset=utf-8", "{\"ok\":false}");
+                    return;
+                }
+                if ("source".equals(cmdType)) {
+                    String su = obj.optString("url", "");
+                    if (!su.startsWith("http://") && !su.startsWith("https://")) {
+                        sendText(out, 400, "application/json; charset=utf-8", "{\"ok\":false}");
+                        return;
+                    }
+                }
                 RemoteCommandListener l = this.remoteListener;
                 if (l != null) l.onCommand(payload);
                 sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
                 return;
             }
-            String html = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"/><title>TVBox 虚拟遥控器</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b0c0f;color:#f4f4f5;padding:16px}.card{max-width:440px;margin:0 auto 12px;background:#14161a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px}h1{font-size:16px;margin:0 0 4px}p{margin:0 0 10px;color:#9ca3af;font-size:12px}input{width:100%;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0d0e11;color:#f4f4f5;font-size:14px;margin-bottom:8px;outline:none}button{width:100%;height:40px;border:none;border-radius:10px;background:#f4f4f5;color:#0b0c0f;font-size:14px;font-weight:600;cursor:pointer}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.btn-dark{background:#1e2128;color:#f4f4f5;border:1px solid rgba(255,255,255,.1)}.btn-gold{background:rgba(226,184,121,.16);color:#e2b879;border:1px solid rgba(226,184,121,.45)}.msg{margin-top:8px;font-size:12px;color:#e2b879;min-height:16px}</style></head><body><div class=\"card\"><h1>电视虚拟遥控器</h1><p>实时控制当前 TVBox 播放与选集</p><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('rw')\">⏪ -10s</button><button class=\"btn-gold\" onclick=\"mc('playpause')\">⏯ 暂停/播</button><button class=\"btn-dark\" onclick=\"mc('ff')\">+10s ⏩</button></div><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('prev')\">⏮ 上一集</button><button class=\"btn-dark\" onclick=\"mc('fs')\">⛶ 全屏</button><button class=\"btn-dark\" onclick=\"mc('next')\">下一集 ⏭</button></div><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('voldown')\">🔉 音量-</button><button class=\"btn-dark\" onclick=\"mc('skip')\">⚡ 跳过+15s</button><button class=\"btn-dark\" onclick=\"mc('volup')\">🔊 音量+</button></div><div id=\"m0\" class=\"msg\"></div></div><div class=\"card\"><h1>语音 / 文字搜片</h1><p>输入影片名，立即在电视搜索</p><input id=\"wd\" placeholder=\"例如：流浪地球\" onkeydown=\"if(event.key==='Enter')ss()\"/><button onclick=\"ss()\">立即搜索</button><div id=\"m1\" class=\"msg\"></div></div><div class=\"card\"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id=\"sn\" placeholder=\"名称（可选）\"/><input id=\"su\" placeholder=\"https://.../sources.json\"/><button class=\"btn-dark\" onclick=\"sr()\">推送并同步</button><div id=\"m2\" class=\"msg\"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function mc(action){try{await p({type:'media',action});document.getElementById('m0').textContent='已发送：'+action}catch(e){document.getElementById('m0').textContent=e.message}}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送搜索：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>";
+            String tokJs = JSONObject.quote(remoteToken);
+            String html = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"/><title>TVBox 虚拟遥控器</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b0c0f;color:#f4f4f5;padding:16px}.card{max-width:440px;margin:0 auto 12px;background:#14161a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px}h1{font-size:16px;margin:0 0 4px}p{margin:0 0 10px;color:#9ca3af;font-size:12px}input{width:100%;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0d0e11;color:#f4f4f5;font-size:14px;margin-bottom:8px;outline:none}button{width:100%;height:40px;border:none;border-radius:10px;background:#f4f4f5;color:#0b0c0f;font-size:14px;font-weight:600;cursor:pointer}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.btn-dark{background:#1e2128;color:#f4f4f5;border:1px solid rgba(255,255,255,.1)}.btn-gold{background:rgba(226,184,121,.16);color:#e2b879;border:1px solid rgba(226,184,121,.45)}.msg{margin-top:8px;font-size:12px;color:#e2b879;min-height:16px}</style></head><body><div class=\"card\"><h1>电视虚拟遥控器</h1><p>实时控制当前 TVBox 播放与选集</p><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('rw')\">⏪ -10s</button><button class=\"btn-gold\" onclick=\"mc('playpause')\">⏯ 暂停/播</button><button class=\"btn-dark\" onclick=\"mc('ff')\">+10s ⏩</button></div><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('prev')\">⏮ 上一集</button><button class=\"btn-dark\" onclick=\"mc('fs')\">⛶ 全屏</button><button class=\"btn-dark\" onclick=\"mc('next')\">下一集 ⏭</button></div><div class=\"row\"><button class=\"btn-dark\" onclick=\"mc('voldown')\">🔉 音量-</button><button class=\"btn-dark\" onclick=\"mc('skip')\">⚡ 跳过+15s</button><button class=\"btn-dark\" onclick=\"mc('volup')\">🔊 音量+</button></div><div id=\"m0\" class=\"msg\"></div></div><div class=\"card\"><h1>语音 / 文字搜片</h1><p>输入影片名，立即在电视搜索</p><input id=\"wd\" placeholder=\"例如：流浪地球\" onkeydown=\"if(event.key==='Enter')ss()\"/><button onclick=\"ss()\">立即搜索</button><div id=\"m1\" class=\"msg\"></div></div><div class=\"card\"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id=\"sn\" placeholder=\"名称（可选）\"/><input id=\"su\" placeholder=\"https://.../sources.json\"/><button class=\"btn-dark\" onclick=\"sr()\">推送并同步</button><div id=\"m2\" class=\"msg\"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json','X-TVBox-Token':" + tokJs + "},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function mc(action){try{await p({type:'media',action});document.getElementById('m0').textContent='已发送：'+action}catch(e){document.getElementById('m0').textContent=e.message}}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送搜索：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>";
             sendText(out, 200, "text/html; charset=utf-8", html);
         } catch (Throwable ignored) {}
     }
@@ -315,6 +356,7 @@ public class LocalServer {
         try {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {}
+        mediaTools.shutdown();
         httpPool.shutdownNow();
         prefetchPool.shutdownNow();
     }

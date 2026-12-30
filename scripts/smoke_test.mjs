@@ -96,6 +96,18 @@ const andTools = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desk
 assert(andTools.includes('startDownload') && andTools.includes('discoverDlnaJson'), 'AndroidMediaTools.java missing offline downloader or DLNA');
 assert(ren.includes('longPressSpeed') && ren.includes('tvbox-hold-speed-badge') && ren.includes('runChaseUpdateRadar'), 'renderer missing v1.4.0 gesture/long-press/radar features');
 
+// 4b. Verify v1.4.1 security & stability hardening across Electron + Android
+assert(!main.includes('"Access-Control-Allow-Origin": "*"'), 'hlsAccelServer must not expose wildcard CORS');
+assert(main.includes('realpathSync'), 'isPathUnderRoot must resolve symlinks with realpathSync');
+assert(main.includes('will-navigate'), 'BrowserWindow must guard will-navigate');
+assert(main.includes('remotePushToken'), 'LAN remote push server must enforce pairing token auth');
+assert(v14.includes('assertSafeRemoteUrl') && v14.includes('isPrivateLanHost') && v14.includes('MAX_CONCURRENT_DOWNLOADS'), 'v14_features.js missing SSRF/LAN guards or download queue limit');
+assert(!ren.includes('gestOsd.innerHTML'), 'gesture OSD must use textContent instead of innerHTML');
+const mainAct = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desktop/MainActivity.java'), 'utf8');
+assert(mainAct.includes('setAllowFileAccess(false)') && mainAct.includes('BRIGHTNESS_OVERRIDE_NONE'), 'MainActivity.java missing WebView file-access hardening or brightness restore');
+assert(java.includes('remoteToken') && java.includes('mediaTools.shutdown()'), 'LocalServer.java missing remoteToken auth or mediaTools shutdown');
+assert(andTools.includes('assertSafeRemoteUrl') && andTools.includes('mediaSeq'), 'AndroidMediaTools.java missing SSRF guard or RFC 8216 mediaSeq IV fix');
+
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 assert(!/理论片|伦理片/.test(readme), 'README must not mention hidden category');

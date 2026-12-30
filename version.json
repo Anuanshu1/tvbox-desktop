@@ -1,9 +1,9 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "buildId": "",
   "buildTime": "",
-  "notes": "v1.4.0 旗舰大版本：新增离线视频去广告本地下载（Windows+Android）、手机全套手势与可自定义长按屏幕倍速（1.5x–4x）、按剧独立记忆片头片尾、下一集静默预解析秒开、在线搜字幕与 .ass/±0.5s 校准、可选弹弹play实时弹幕、追剧更新雷达 NEW 角标、TMDB 4K 剧照与演员墙、DLNA/跨端接力投屏与虚拟遥控器、桌面全局媒体键/系统托盘/置顶迷你小窗/Alt+Q 老板键及台词截屏长图拼接",
-  "apkAssetName": "TVBox-v1.4.0.apk",
+  "notes": "v1.4.1 安全加固与 Bug 修复：收紧本地媒体服务 CORS 与目录软链校验、为局域网扫码遥控新增一次性随机配对令牌、全链路拦截回环/元数据 SSRF 与非 http/https 协议、修复去广告后 AES-128 离线解密偏移及并发下载上限、消除手势 OSD 潜在 XSS 与退出播放亮度恢复、加固 Android WebView 沙箱及冷启动安全区保护",
+  "apkAssetName": "TVBox-v1.4.1.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

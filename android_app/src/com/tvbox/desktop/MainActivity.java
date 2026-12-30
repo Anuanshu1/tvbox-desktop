@@ -127,8 +127,11 @@ public class MainActivity extends Activity {
         ws.setDomStorageEnabled(true);
         ws.setDatabaseEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setAllowFileAccess(true);
-        ws.setAllowContentAccess(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setAllowFileAccessFromFileURLs(false);
+        ws.setAllowUniversalAccessFromFileURLs(false);
+        ws.setGeolocationEnabled(false);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         ws.setUseWideViewPort(false);
         ws.setLoadWithOverviewMode(false);
@@ -144,16 +147,20 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (uri != null) {
+                    String scheme = uri.getScheme();
                     String host = uri.getHost();
-                    if ("127.0.0.1".equals(host) || "localhost".equals(host)) {
+                    if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                            && ("127.0.0.1".equals(host) || "localhost".equals(host))) {
                         return false;
                     }
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    } catch (Exception ignored) {}
+                    if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        } catch (Exception ignored) {}
+                    }
                     return true;
                 }
-                return false;
+                return true;
             }
 
             @Override
@@ -221,8 +228,9 @@ public class MainActivity extends Activity {
         if (webView == null || isDestroyed() || isFinishing()) return;
         int top = (isLandscapeFs || tvMode) ? 0 : insetTopDp;
         int bot = (isLandscapeFs || tvMode) ? 0 : insetBottomDp;
-        String js = "document.documentElement.style.setProperty('--sat','" + top + "px');"
-                + "document.documentElement.style.setProperty('--sab','" + bot + "px');";
+        String js = "if(document.documentElement&&document.documentElement.style){"
+                + "document.documentElement.style.setProperty('--sat','" + top + "px');"
+                + "document.documentElement.style.setProperty('--sab','" + bot + "px');}";
         webView.post(() -> {
             if (webView != null && !isDestroyed() && !isFinishing()) {
                 webView.evaluateJavascript(js, null);
@@ -460,7 +468,13 @@ public class MainActivity extends Activity {
         public void openExternal(String url) {
             runOnUiThread(() -> {
                 try {
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    Uri u = Uri.parse(url != null ? url.trim() : "");
+                    String sch = u.getScheme();
+                    if (!"http".equalsIgnoreCase(sch) && !"https".equalsIgnoreCase(sch)) {
+                        Toast.makeText(MainActivity.this, "仅支持打开 http/https 链接", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Intent i = new Intent(Intent.ACTION_VIEW, u);
                     startActivity(i);
                 } catch (Exception e) {
                     Toast.makeText(MainActivity.this, "无法打开链接", Toast.LENGTH_SHORT).show();
@@ -472,8 +486,14 @@ public class MainActivity extends Activity {
         public void openVideoPlayer(String url, String title) {
             runOnUiThread(() -> {
                 try {
+                    Uri u = Uri.parse(url != null ? url.trim() : "");
+                    String sch = u.getScheme();
+                    if (!"http".equalsIgnoreCase(sch) && !"https".equalsIgnoreCase(sch) && !"content".equalsIgnoreCase(sch)) {
+                        Toast.makeText(MainActivity.this, "不支持的播放协议", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
                     Intent i = new Intent(Intent.ACTION_VIEW);
-                    i.setDataAndType(Uri.parse(url), "video/*");
+                    i.setDataAndType(u, "video/*");
                     if (title != null && !title.isEmpty()) {
                         i.putExtra("title", title);
                     }
@@ -542,7 +562,9 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 try {
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
-                    lp.screenBrightness = Math.max(0.03f, Math.min(1.0f, level));
+                    lp.screenBrightness = level < 0f
+                            ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            : Math.max(0.03f, Math.min(1.0f, level));
                     getWindow().setAttributes(lp);
                 } catch (Throwable ignored) {}
             });

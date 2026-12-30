@@ -4177,11 +4177,19 @@ async function ensureHlsAccelServer() {
   if (hlsAccelStartPromise) return hlsAccelStartPromise;
   hlsAccelStartPromise = new Promise((resolve, reject) => {
     const srv = node_http.createServer(async (req, res) => {
+      const origin = String(req.headers.origin || "");
+      const isAllowedOrigin = !origin || origin === "null" || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin);
+      if (!isAllowedOrigin) {
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Forbidden Origin");
+        return;
+      }
       const corsHeaders = {
-        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Origin": origin || "null",
+        "Vary": "Origin",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "*",
-        "Access-Control-Expose-Headers": "*"
+        "Access-Control-Allow-Headers": "Content-Type, Range",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Type"
       };
       if (req.method === "OPTIONS") {
         res.writeHead(204, corsHeaders);
@@ -4653,8 +4661,15 @@ function isVideoFile(filePath) {
 }
 function isPathUnderRoot(filePath, rootPath) {
   try {
-    const f = node_path.resolve(filePath).toLowerCase();
-    const r = node_path.resolve(rootPath).toLowerCase();
+    const realOrRes = (p) => {
+      try {
+        return node_fs.realpathSync.native(p);
+      } catch {
+        return node_path.resolve(p);
+      }
+    };
+    const f = realOrRes(filePath).toLowerCase();
+    const r = realOrRes(rootPath).toLowerCase();
     return f === r || f.startsWith(r.endsWith(node_path.sep) ? r : r + node_path.sep);
   } catch {
     return false;
@@ -4762,17 +4777,23 @@ async function pickLocalFolder() {
 }
 
 async function openInPlayer(rawUrl, title = "") {
-  let url = (rawUrl ?? "").trim();
+  let url = String(rawUrl ?? "").replace(/[\r\n\0]/g, "").trim();
+  const safeTitle = String(title ?? "").replace(/[\r\n\0]/g, "").replace(/^-+/, "").trim().slice(0, 120);
   try {
     const parsed = new URL(url);
     if ((parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") && parsed.pathname === "/local/file") {
       const p = parsed.searchParams.get("path");
-      if (p && node_fs.existsSync(p)) url = p;
+      if (p && isAllowedLocalVideoPath(p) && node_fs.existsSync(p)) url = p;
+      else throw new Error("拒绝访问未授权的本地文件路径");
     }
-  } catch {
+  } catch (e) {
+    if (e?.message?.includes("拒绝访问")) throw e;
   }
-  const isLocalPath = node_fs.existsSync(url);
-  if (!isLocalPath && !/^(https?|rtmp|rtsp|file):/i.test(url)) {
+  if (!url || url.startsWith("-")) {
+    throw new Error("非法的播放地址格式");
+  }
+  const isLocalPath = isAllowedLocalVideoPath(url) && node_fs.existsSync(url);
+  if (!isLocalPath && !/^(https?|rtmp|rtsp):\/\//i.test(url)) {
     throw new Error("播放地址不是受支持的协议");
   }
   const command = await resolvePlayer();
@@ -4782,9 +4803,9 @@ async function openInPlayer(rawUrl, title = "") {
   const settings = await getSettings();
   const template = settings.externalPlayer.args?.length ? settings.externalPlayer.args : ["{url}"];
   const args = template.map(
-    (arg) => arg.replace(/\{url\}/gi, url).replace(/\{title\}/gi, title || "")
+    (arg) => arg.replace(/\{url\}/gi, url).replace(/\{title\}/gi, safeTitle)
   );
-  const child = node_child_process.spawn(command, args, { detached: true, stdio: "ignore" });
+  const child = node_child_process.spawn(command, args, { detached: true, stdio: "ignore", shell: false });
   child.unref();
   return { player: command, args };
 }
@@ -5459,8 +5480,16 @@ async function createWindow() {
     }, 400);
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void electron.shell.openExternal(url);
+    if (/^https?:\/\//i.test(String(url || ""))) {
+      void electron.shell.openExternal(url);
+    }
     return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
+    const u = String(targetUrl || "");
+    if (/^file:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u)) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(u)) void electron.shell.openExternal(u);
   });
   const devUrl = process.env["ELECTRON_RENDERER_URL"];
   if (devUrl) {
@@ -5471,6 +5500,7 @@ async function createWindow() {
 }
 let remotePushServer = null;
 let remotePushPort = 0;
+let remotePushToken = "";
 function getLanIpv4() {
   const nets = node_os.networkInterfaces();
   for (const list of Object.values(nets)) {
@@ -5480,22 +5510,45 @@ function getLanIpv4() {
   }
   return "127.0.0.1";
 }
+function buildRemotePushHtml(token) {
+  const safeTok = JSON.stringify(String(token || ""));
+  return REMOTE_PUSH_HTML.replace("headers:{'Content-Type':'application/json'}", `headers:{'Content-Type':'application/json','X-TVBox-Token':${safeTok}}`);
+}
 const REMOTE_PUSH_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/><title>TVBox 虚拟遥控器</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b0c0f;color:#f4f4f5;padding:16px}.card{max-width:440px;margin:0 auto 12px;background:#14161a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px}h1{font-size:16px;margin:0 0 4px;color:#f4f4f5}p{margin:0 0 10px;color:#9ca3af;font-size:12px}input{width:100%;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0d0e11;color:#f4f4f5;font-size:14px;margin-bottom:8px;outline:none}button{width:100%;height:40px;border:none;border-radius:10px;background:#f4f4f5;color:#0b0c0f;font-size:14px;font-weight:600;cursor:pointer}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.btn-dark{background:#1e2128;color:#f4f4f5;border:1px solid rgba(255,255,255,.1)}.btn-gold{background:rgba(226,184,121,.16);color:#e2b879;border:1px solid rgba(226,184,121,.45)}.msg{margin-top:8px;font-size:12px;color:#e2b879;min-height:16px}</style></head><body><div class="card"><h1>虚拟遥控器</h1><p>实时控制当前 TVBox 播放进度与切集</p><div class="row"><button class="btn-dark" onclick="mc('rw')">⏪ -10s</button><button class="btn-gold" onclick="mc('playpause')">⏯ 暂停/播</button><button class="btn-dark" onclick="mc('ff')">+10s ⏩</button></div><div class="row"><button class="btn-dark" onclick="mc('prev')">⏮ 上一集</button><button class="btn-dark" onclick="mc('fs')">⛶ 全屏</button><button class="btn-dark" onclick="mc('next')">下一集 ⏭</button></div><div class="row"><button class="btn-dark" onclick="mc('voldown')">🔉 音量-</button><button class="btn-dark" onclick="mc('skip')">⚡ 跳过+15s</button><button class="btn-dark" onclick="mc('volup')">🔊 音量+</button></div><div id="m0" class="msg"></div></div><div class="card"><h1>语音 / 文字搜片</h1><p>输入片名，立即在大屏或电脑端搜索</p><input id="wd" placeholder="例如：流浪地球 / 法医秦明" onkeydown="if(event.key==='Enter')ss()"/><button onclick="ss()">立即搜索</button><div id="m1" class="msg"></div></div><div class="card"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id="sn" placeholder="名称（可选）"/><input id="su" placeholder="https://.../sources.json"/><button class="btn-dark" onclick="sr()">推送并同步</button><div id="m2" class="msg"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function mc(action){try{await p({type:'media',action});document.getElementById('m0').textContent='已发送：'+action}catch(e){document.getElementById('m0').textContent=e.message}}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送搜索：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>`;
 async function startRemotePushServer() {
   if (remotePushServer && remotePushPort > 0) {
-    return { url: `http://${getLanIpv4()}:${remotePushPort}/`, port: remotePushPort };
+    return { url: `http://${getLanIpv4()}:${remotePushPort}/?token=${remotePushToken}`, port: remotePushPort, token: remotePushToken };
   }
+  remotePushToken = node_crypto.randomBytes(6).toString("hex");
   await new Promise((resolve, reject) => {
     const srv = node_http.createServer((req, res) => {
-      if (req.method === "POST" && req.url === "/remote/push") {
+      const parsedU = new URL(req.url || "/", "http://127.0.0.1");
+      const reqTok = String(req.headers["x-tvbox-token"] || parsedU.searchParams.get("token") || "");
+      if (req.method === "POST" && parsedU.pathname === "/remote/push") {
+        if (!remotePushToken || reqTok !== remotePushToken) {
+          res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
+          res.end('{"ok":false,"error":"未授权访问，请重新扫码或携带配对码"}');
+          return;
+        }
         let body = "";
         req.on("data", (c) => {
           body += c;
-          if (body.length > 65536) req.destroy();
+          if (body.length > 16384) req.destroy();
         });
         req.on("end", () => {
           try {
             const cmd = JSON.parse(body || "{}");
+            const allowedTypes = new Set(["search", "source", "play", "media"]);
+            if (!cmd || !allowedTypes.has(cmd.type)) {
+              res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+              res.end('{"ok":false,"error":"不支持的指令"}');
+              return;
+            }
+            if (cmd.type === "source" && !/^https?:\/\//i.test(String(cmd.url || ""))) {
+              res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+              res.end('{"ok":false,"error":"仅支持 http/https 源地址"}');
+              return;
+            }
             if (mainWindow && !mainWindow.isDestroyed()) {
               mainWindow.webContents.send(IPC.remoteCommand, cmd);
             }
@@ -5508,8 +5561,13 @@ async function startRemotePushServer() {
         });
         return;
       }
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(REMOTE_PUSH_HTML);
+      if (!remotePushToken || reqTok !== remotePushToken) {
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("TVBox Remote: 配对凭证无效，请扫描应用内二维码访问。");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" });
+      res.end(buildRemotePushHtml(remotePushToken));
     });
     srv.on("error", reject);
     srv.listen(0, "0.0.0.0", () => {
@@ -5519,7 +5577,7 @@ async function startRemotePushServer() {
       resolve();
     });
   });
-  return { url: `http://${getLanIpv4()}:${remotePushPort}/`, port: remotePushPort };
+  return { url: `http://${getLanIpv4()}:${remotePushPort}/?token=${remotePushToken}`, port: remotePushPort, token: remotePushToken };
 }
 function stopRemotePushServer() {
   try {
@@ -5528,6 +5586,7 @@ function stopRemotePushServer() {
   }
   remotePushServer = null;
   remotePushPort = 0;
+  remotePushToken = "";
   return { ok: true };
 }
 const UPDATE_REPO = "Anuanshu1/tvbox-desktop";

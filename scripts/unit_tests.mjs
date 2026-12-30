@@ -116,4 +116,60 @@ const vtt = srtToVtt('1\r\n00:00:01,500 --> 00:00:03,000\r\n你好');
 assert.equal(vtt.startsWith('WEBVTT'), true);
 assert.equal(vtt.includes('00:00:01.500 --> 00:00:03.000'), true);
 
+// 6. v1.4.1 security & offline downloader regression tests
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const {
+  filterM3u8ForDownload,
+  srtOrAssToVtt,
+  assertSafeRemoteUrl,
+  isPrivateLanHost
+} = require('../asar_build/out/main/v14_features.js');
+
+// 6a. RFC 8216 AES-128 mediaSeq must be preserved after pre-roll ad stripping
+const encAdM3u8 = [
+  '#EXTM3U',
+  '#EXT-X-MEDIA-SEQUENCE:10',
+  '#EXT-X-KEY:METHOD=NONE',
+  '#EXTINF:8.0,',
+  'https://ads.bad.example/pre/ad1.ts',
+  '#EXTINF:8.0,',
+  'https://ads.bad.example/pre/ad2.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXT-X-KEY:METHOD=AES-128,URI="https://cdn.movie.example/enc.key"',
+  '#EXTINF:90.0,',
+  'https://cdn.movie.example/hls/seg0.ts',
+  '#EXTINF:90.0,',
+  'https://cdn.movie.example/hls/seg1.ts',
+  '#EXT-X-ENDLIST'
+].join('\n');
+const dlRes = filterM3u8ForDownload(encAdM3u8, 'https://cdn.movie.example/hls/index.m3u8', 'balanced');
+assert.equal(dlRes.adsRemoved, 1);
+assert.equal(dlRes.removedSec, 16);
+assert.equal(dlRes.segments.length, 2);
+// Original sequence numbers were 10,11 (ads), 12,13 (main) — kept segments MUST retain 12 & 13!
+assert.equal(dlRes.segments[0].mediaSeq, 12);
+assert.equal(dlRes.segments[1].mediaSeq, 13);
+
+// 6b. ASS subtitle conversion
+const assSample = `[Script Info]\nTitle: Test\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:01:02.34,0:01:05.67,Default,,0,0,0,,{\\an8}你好\\N世界`;
+const assVtt = srtOrAssToVtt(assSample);
+assert.equal(assVtt.startsWith('WEBVTT'), true);
+assert.equal(assVtt.includes('00:01:02.340 --> 00:01:05.670'), true);
+assert.equal(assVtt.includes('你好\n世界'), true);
+assert.equal(assVtt.includes('\\an8'), false);
+
+// 6c. SSRF & private LAN host guards
+assert.throws(() => assertSafeRemoteUrl('http://127.0.0.1:8080/secret'));
+assert.throws(() => assertSafeRemoteUrl('http://localhost/admin'));
+assert.throws(() => assertSafeRemoteUrl('http://169.254.169.254/latest/meta-data/'));
+assert.throws(() => assertSafeRemoteUrl('http://[::1]:8080/'));
+assert.throws(() => assertSafeRemoteUrl('file:///C:/Windows/win.ini'));
+assert.equal(assertSafeRemoteUrl('https://cdn.example.com/video.m3u8'), 'https://cdn.example.com/video.m3u8');
+assert.equal(isPrivateLanHost('192.168.1.50'), true);
+assert.equal(isPrivateLanHost('10.0.0.8'), true);
+assert.equal(isPrivateLanHost('172.20.10.2'), true);
+assert.equal(isPrivateLanHost('127.0.0.1'), false);
+assert.equal(isPrivateLanHost('8.8.8.8'), false);
+
 console.log('UNIT_TESTS_ALL_OK');

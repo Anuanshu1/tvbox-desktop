@@ -63332,9 +63332,18 @@ function createArt(el, opts) {
     playerEl.appendChild(gestOsd);
     let gestOsdTimer = null;
     const showGestOsd = (label, pct = null) => {
-      gestOsd.innerHTML = pct === null
-        ? `<span>${label}</span>`
-        : `<span>${label}</span><div class="tvbox-gesture-bar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
+      gestOsd.textContent = "";
+      const sp = document.createElement("span");
+      sp.textContent = String(label || "");
+      gestOsd.appendChild(sp);
+      if (pct !== null) {
+        const bar = document.createElement("div");
+        bar.className = "tvbox-gesture-bar";
+        const fill = document.createElement("i");
+        fill.style.width = `${Math.max(0, Math.min(100, Number(pct) || 0))}%`;
+        bar.appendChild(fill);
+        gestOsd.appendChild(bar);
+      }
       gestOsd.classList.add("show");
       clearTimeout(gestOsdTimer);
       gestOsdTimer = setTimeout(() => gestOsd.classList.remove("show"), 950);
@@ -63535,6 +63544,11 @@ function createArt(el, opts) {
     art.on("destroy", () => {
       stopHoldSpeed();
       window.removeEventListener("mouseup", onMouseRelease);
+      try {
+        if (window.AndroidHost && typeof window.AndroidHost.setScreenBrightness === "function") {
+          window.AndroidHost.setScreenBrightness(-1);
+        }
+      } catch {}
     });
   }
   art.on("destroy", () => {
