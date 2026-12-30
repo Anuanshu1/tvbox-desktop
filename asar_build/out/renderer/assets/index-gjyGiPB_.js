@@ -18552,17 +18552,21 @@ function Home({ initialTab = "recommend" }) {
           const pct = watchPercent(item);
           const pic = item.pic ?? group.pic;
           const to = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`;
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-card cinema-continue-card", to, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-poster cinema-continue-thumb", children: [
-              pic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-bg", style: { backgroundImage: `url("${pic}")` } }) : null,
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-inset", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "continue-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 16 }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-grad" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-bar cinema-thumb-bar", title: pct !== null ? `已看 ${pct}%` : "继续观看", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(5, pct) : 14}%` } }) })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-body", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-title truncate", title: group.name, children: group.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-sub truncate", children: formatRemainText(item) })
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-card cinema-continue-card resume-hcard", to, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-poster", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "resume-hcard-body", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "resume-hcard-top", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-title truncate", title: group.name, children: group.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "resume-hcard-play", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 12 }) })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-sub truncate", children: formatRemainText(item) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "resume-hcard-prog", title: pct !== null ? `已看 ${pct}%` : "继续观看", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(4, Math.min(100, pct)) : 12}%` } }) }),
+                pct !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "resume-hcard-pct tabular", children: [
+                  pct,
+                  "%"
+                ] }) : null
+              ] })
             ] })
           ] }, group.key);
         }) })
@@ -65053,22 +65057,26 @@ function Library() {
       const pct = watchPercent(item);
       const pic = item.pic ?? group.pic;
       const playTo = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`;
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-card cinema-continue-card watchlist-card-wrap", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-poster cinema-continue-thumb", to: playTo, children: [
-          pic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-bg", style: { backgroundImage: `url("${pic}")` } }) : null,
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-inset", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "continue-play", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 16 }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cinema-thumb-grad" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-bar cinema-thumb-bar", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(5, pct) : 14}%` } }) })
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "continue-card cinema-continue-card resume-hcard watchlist-card-wrap", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Link, { className: "resume-hcard-poster", to: playTo, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Poster, { src: pic, name: group.name }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "resume-hcard-body", to: playTo, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "resume-hcard-top", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-title truncate", title: group.name, children: group.name }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "resume-hcard-play", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "play", size: 12 }) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-sub truncate", children: formatRemainText(item) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "resume-hcard-prog", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "resume-hcard-track", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: `${pct !== null ? Math.max(4, Math.min(100, pct)) : 12}%` } }) }),
+            pct !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "resume-hcard-pct tabular", children: [
+              pct,
+              "%"
+            ] }) : null
+          ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "watchlist-remove-btn", title: "移除记录", onClick: async () => {
           if (group.items.length > 1 && !(await askConfirm(`删除「${group.name}」的观看记录？`))) return;
           void removeHistory(group.key);
-        }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 12 }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(Link, { className: "continue-body", to: item.siteKey === "local" ? playTo : `/detail/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}`, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-title truncate", title: group.name, children: group.name }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "continue-sub truncate", children: formatRemainText(item) })
-        ] })
+        }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "close", size: 12 }) })
       ] }, group.key);
     }) });
   };
