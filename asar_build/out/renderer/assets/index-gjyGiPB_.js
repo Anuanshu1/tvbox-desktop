@@ -63348,7 +63348,6 @@ void main(){
   art._tvboxSetCas = (mode) => applyCasSharpen(mode, true);
   art.on("destroy", () => {
     stopCasOverlay();
-    try { audioCtx?.close?.(); } catch {}
   });
   art._tvboxSetLevel = (levelIdx) => {
     const inst = art.hls;
@@ -63880,6 +63879,9 @@ void main(){
     if (audioCtx) {
       void audioCtx.close().catch(() => void 0);
       audioCtx = null;
+      mediaSrcNode = null;
+      compNode = null;
+      voiceFilterNode = null;
       gainNode = null;
     }
   });
@@ -64258,54 +64260,6 @@ function Player2() {
     layer.appendChild(item);
     setTimeout(() => item.remove(), 8200);
   };
-  reactExports.useEffect(() => {
-    if (!partyRole || !window.api?.party) return;
-    const iv = setInterval(async () => {
-      try {
-        const v = artRef.current?.video;
-        if (partyRole === "host") {
-          const r = await window.api.party.update({
-            title: detail?.vod_name || "",
-            epName: episode?.name || "",
-            siteKey,
-            vodId,
-            lineIndex,
-            epIndex,
-            time: v ? Math.floor(v.currentTime || 0) : 0,
-            paused: v ? Boolean(v.paused) : true
-          });
-          for (const m of r?.messages || []) {
-            if (!partySeenRef.current.has(m.id)) {
-              partySeenRef.current.add(m.id);
-              pushPartyDanmaku(m.sender, m.text);
-            }
-          }
-        } else if (partyRole === "peer" && partyJoinUrl) {
-          const r = await window.api.party.poll(partyJoinUrl, partyCode);
-          if (r?.ok && r.state) {
-            const st = r.state;
-            if (st.siteKey && st.vodId && (st.siteKey !== siteKey || st.vodId !== vodId || Number(st.epIndex) !== epIndex)) {
-              navigate(`/play/${encodeURIComponent(st.siteKey)}/${encodeURIComponent(st.vodId)}/${Number(st.lineIndex) || 0}/${Number(st.epIndex) || 0}?t=${Math.floor(Number(st.time) || 0)}`, { replace: true });
-            } else if (v && Number.isFinite(st.time)) {
-              const drift = Math.abs((v.currentTime || 0) - st.time);
-              if (drift > 2.2) {
-                try { v.currentTime = st.time; } catch {}
-              }
-              if (st.paused && !v.paused) v.pause();
-              else if (!st.paused && v.paused) void v.play().catch(() => {});
-            }
-            for (const m of r.messages || []) {
-              if (!partySeenRef.current.has(m.id)) {
-                partySeenRef.current.add(m.id);
-                pushPartyDanmaku(m.sender, m.text);
-              }
-            }
-          }
-        }
-      } catch {}
-    }, 2000);
-    return () => clearInterval(iv);
-  }, [partyRole, partyJoinUrl, partyCode, siteKey, vodId, lineIndex, epIndex, detail?.vod_name, episode?.name, navigate]);
   const relatedVods = reactExports.useMemo(() => {
     const out = [];
     const seen = /* @__PURE__ */ new Set([normalizeName(details[detailKey(siteKey, vodId)]?.vod_name || "")]);
@@ -64371,6 +64325,54 @@ function Player2() {
   const site = sites.find((s2) => s2.key === siteKey);
   const line = detail?.lines[lineIndex];
   const episode = line?.episodes[epIndex];
+  reactExports.useEffect(() => {
+    if (!partyRole || !window.api?.party) return;
+    const iv = setInterval(async () => {
+      try {
+        const v = artRef.current?.video;
+        if (partyRole === "host") {
+          const r = await window.api.party.update({
+            title: detail?.vod_name || "",
+            epName: episode?.name || "",
+            siteKey,
+            vodId,
+            lineIndex,
+            epIndex,
+            time: v ? Math.floor(v.currentTime || 0) : 0,
+            paused: v ? Boolean(v.paused) : true
+          });
+          for (const m of r?.messages || []) {
+            if (!partySeenRef.current.has(m.id)) {
+              partySeenRef.current.add(m.id);
+              pushPartyDanmaku(m.sender, m.text);
+            }
+          }
+        } else if (partyRole === "peer" && partyJoinUrl) {
+          const r = await window.api.party.poll(partyJoinUrl, partyCode);
+          if (r?.ok && r.state) {
+            const st = r.state;
+            if (st.siteKey && st.vodId && (st.siteKey !== siteKey || st.vodId !== vodId || Number(st.epIndex) !== epIndex)) {
+              navigate(`/play/${encodeURIComponent(st.siteKey)}/${encodeURIComponent(st.vodId)}/${Number(st.lineIndex) || 0}/${Number(st.epIndex) || 0}?t=${Math.floor(Number(st.time) || 0)}`, { replace: true });
+            } else if (v && Number.isFinite(st.time)) {
+              const drift = Math.abs((v.currentTime || 0) - st.time);
+              if (drift > 2.2) {
+                try { v.currentTime = st.time; } catch {}
+              }
+              if (st.paused && !v.paused) v.pause();
+              else if (!st.paused && v.paused) void v.play().catch(() => {});
+            }
+            for (const m of r.messages || []) {
+              if (!partySeenRef.current.has(m.id)) {
+                partySeenRef.current.add(m.id);
+                pushPartyDanmaku(m.sender, m.text);
+              }
+            }
+          }
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(iv);
+  }, [partyRole, partyJoinUrl, partyCode, siteKey, vodId, lineIndex, epIndex, detail?.vod_name, episode?.name, navigate]);
   reactExports.useEffect(() => {
     if (!sideUserRev && line?.episodes?.length) {
       setSideReversed(shouldDefaultReverse(line.episodes, detail));

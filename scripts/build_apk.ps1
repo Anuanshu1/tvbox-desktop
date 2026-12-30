@@ -5,12 +5,20 @@ $SDK = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { "C:\Users\atr
 $BT = "$SDK\build-tools\36.0.0"
 $ANDROID_JAR = "$SDK\platforms\android-36\android.jar"
 $APP_DIR = Join-Path $RepoRoot "android_app"
-$KEYSTORE_CANDIDATES = @(
-  (Join-Path $RepoRoot "tvbox-android.jks"),
-  "C:\Users\atri\.gemini\antigravity\brain\06e3f236-e6af-4c88-adcb-5d6376f19fc0\scratch\tvbox-android.jks"
-)
-$KEYSTORE = ($KEYSTORE_CANDIDATES | Where-Object { Test-Path $_ } | Select-Object -First 1)
-if (-not $KEYSTORE) { $KEYSTORE = Join-Path $RepoRoot "tvbox-android.jks" }
+$SIGN_DIR = Join-Path $env:USERPROFILE ".tvbox-signing"
+$PERSIST_KS = Join-Path $SIGN_DIR "tvbox-release.jks"
+$PERSIST_META = Join-Path $SIGN_DIR "keystore.json"
+if (-not (Test-Path $SIGN_DIR)) { New-Item -ItemType Directory -Force $SIGN_DIR | Out-Null }
+$KS_PASS = "tvbox123"
+$KS_ALIAS = "tvbox"
+if (Test-Path $PERSIST_META) {
+  try {
+    $m = Get-Content -Encoding UTF8 -Raw $PERSIST_META | ConvertFrom-Json
+    if ($m.pass) { $KS_PASS = [string]$m.pass }
+    if ($m.alias) { $KS_ALIAS = [string]$m.alias }
+  } catch {}
+}
+$KEYSTORE = $PERSIST_KS
 $APP_VER = (Get-Content -Encoding UTF8 -Raw (Join-Path $RepoRoot "asar_build\package.json") | ConvertFrom-Json).version
 $OUT_DESKTOP = "C:\Users\atri\Desktop\TVBox-v$APP_VER.apk"
 $OUT_APPDIR = "D:\TVBox Desktop\TVBox-v$APP_VER.apk"
@@ -72,14 +80,21 @@ if ($LASTEXITCODE -ne 0) { throw "FixApkSlashes failed" }
 & $ZIPALIGN -p -f 4 "$APP_DIR\build\fixed.apk" "$APP_DIR\build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
-Write-Host "[6/6] Signing APK..."
+Write-Host "[6/6] Signing APK with persistent release certificate..."
 if (!(Test-Path $KEYSTORE)) {
-  & $KEYTOOL -genkeypair -v -keystore $KEYSTORE -storepass tvbox123 -alias tvbox -keypass tvbox123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVBox,O=TVBox,C=CN" | Out-Null
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  $rb = New-Object byte[] 18
+  $rng.GetBytes($rb)
+  $KS_PASS = [Convert]::ToBase64String($rb) -replace '[^A-Za-z0-9]',''
+  $KS_ALIAS = "tvbox-release"
+  & $KEYTOOL -genkeypair -v -keystore $KEYSTORE -storepass $KS_PASS -alias $KS_ALIAS -keypass $KS_PASS -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVBox Release,OU=TVBox,O=TVBox,C=CN" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
+  @{ alias = $KS_ALIAS; pass = $KS_PASS } | ConvertTo-Json | Set-Content -Encoding UTF8 $PERSIST_META
+  Write-Host "Generated new persistent signing keystore at $KEYSTORE"
 }
 
 $OUT_LOCAL = "$APP_DIR\build\TVBox-v$APP_VER.apk"
-& $APKSIGNER sign --ks $KEYSTORE --ks-pass pass:tvbox123 --ks-key-alias tvbox --key-pass pass:tvbox123 --out $OUT_LOCAL "$APP_DIR\build\aligned.apk"
+& $APKSIGNER sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks $KEYSTORE --ks-pass "pass:$KS_PASS" --ks-key-alias $KS_ALIAS --key-pass "pass:$KS_PASS" --out $OUT_LOCAL "$APP_DIR\build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
 
 Write-Host "[Verify] Verifying signature, asset paths & manifest..."

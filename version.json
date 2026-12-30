@@ -1,9 +1,9 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "buildId": "",
   "buildTime": "",
-  "notes": "v1.5.0 全能影院大版本：修复安卓冷启动崩溃（ICU 正则）、新增定时自动暂停（5/15/30/60分/播完本集/自定义）、播放页 96 分精致打磨（浮层续播提示、标题同行操作、线性图标统一、音量悬停展开、更多工具收纳）、新增豆瓣热门榜单、搜索聚合去重与电视扫码输字、WebDAV 无感自动云同步、画面比例裁切、人声增强夜间模式、WebGL CAS 实时画质锐化、卡顿自动热切源、真断点续传与安卓相册导出/后台听剧、Alist/WebDAV/Emby 私人云盘挂载、双语字幕与 A-B 复读、观影统计、客厅大字模式、家庭 4 位 PIN 锁及局域网一起看房间",
-  "apkAssetName": "TVBox-v1.5.0.apk",
+  "notes": "v1.5.1 紧急修复与签名统一：修复播放页 detail 变量初始化顺序导致「页面加载遇到异常」崩溃、统一本地与云端永久 APK 发布签名证书解决后续覆盖安装身份校验冲突、新增全组件 TDZ 静态扫描与播放页/详情页 33 视口自动化 UI 验收、限制安卓下载并发防内存溢出并优化音频资源释放",
+  "apkAssetName": "TVBox-v1.5.1.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

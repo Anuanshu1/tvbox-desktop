@@ -53,6 +53,7 @@ jobs:
 
       - name: Syntax check, unit tests & smoke test
         run: |
+          node --check asar_build/out/main/v14_features.js
           node --check asar_build/out/main/index.js
           node --check asar_build/out/preload/index.js
           node --check asar_build/out/renderer/assets/index-gjyGiPB_.js
@@ -124,7 +125,7 @@ jobs:
             keytool -genkeypair -keystore "$KS" -storepass "$PASS" -alias "$ALIAS" -keypass "$PASS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TVBox,O=TVBox,C=CN"
             echo "Using ephemeral CI signing keystore."
           fi
-          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" --out "TVBox-v${APP_VER}.apk" "$APP/build/aligned.apk"
+          "$BT/apksigner" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" --out "TVBox-v${APP_VER}.apk" "$APP/build/aligned.apk"
           "$BT/apksigner" verify --print-certs "TVBox-v${APP_VER}.apk"
           "$BT/aapt2" dump badging "TVBox-v${APP_VER}.apk" | head -n 12
           rm -f "$KS"

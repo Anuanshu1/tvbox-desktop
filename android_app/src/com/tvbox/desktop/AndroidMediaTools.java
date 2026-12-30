@@ -64,7 +64,7 @@ public class AndroidMediaTools {
     private final File outDir;
     private final List<JSONObject> records = Collections.synchronizedList(new ArrayList<>());
     private final ConcurrentHashMap<String, AtomicBoolean> cancelFlags = new ConcurrentHashMap<>();
-    private final ExecutorService dlPool = Executors.newCachedThreadPool();
+    private final ExecutorService dlPool = Executors.newFixedThreadPool(2);
 
     public AndroidMediaTools(Context ctx) {
         this.context = ctx.getApplicationContext();
@@ -296,7 +296,10 @@ public class AndroidMediaTools {
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
                 fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             }
-            tmp.renameTo(metaFile);
+            if (!tmp.renameTo(metaFile)) {
+                if (metaFile.exists()) metaFile.delete();
+                tmp.renameTo(metaFile);
+            }
         } catch (Throwable ignored) {}
     }
 

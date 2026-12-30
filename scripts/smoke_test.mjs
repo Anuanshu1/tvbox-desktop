@@ -116,6 +116,51 @@ assert(java.includes('executeRawPropfind') && java.includes('createPartyRoomJson
 assert(v14.includes('fetchDoubanHot') && v14.includes('browseMediaLib') && v14.includes('clearDownloadTempCache'), 'v14_features.js missing v1.5.0 Douban/MediaLib/cache APIs');
 assert(ren.includes('player-resume-toast') && ren.includes('sleepCustomMin') && ren.includes('applyCasSharpen') && ren.includes('applyVoiceMode') && ren.includes('pin-lock-overlay') && ren.includes('webdavAutoSync') && ren.includes('largeTextMode'), 'renderer missing v1.5.0 features');
 
+// 4d. Static TDZ & Rules-of-Hooks guard across all React components in renderer bundle
+{
+  const renLines = ren.split('\n');
+  const funcs = [];
+  for (let i = 16800; i < renLines.length; i++) {
+    const m = /^(?:async\s+)?function\s+([A-Z][A-Za-z0-9_$]*)\s*\(/.exec(renLines[i]);
+    if (m) funcs.push({ name: m[1], start: i });
+  }
+  for (let f = 0; f < funcs.length; f++) {
+    funcs[f].end = f + 1 < funcs.length ? funcs[f + 1].start : renLines.length;
+    const fn = funcs[f];
+    const decls = new Map();
+    let depth = 0;
+    for (let i = fn.start; i < fn.end; i++) {
+      const ln = renLines[i];
+      if (depth === 1) {
+        const dm = /^\s*(?:const|let)\s+(?:\{([^}]+)\}|\[([^\]]+)\]|([A-Za-z0-9_$]+))\s*=/.exec(ln);
+        if (dm) {
+          if (dm[3]) decls.set(dm[3], i + 1);
+          else {
+            for (const part of (dm[1] || dm[2] || '').split(',')) {
+              const cleaned = part.replace(/=.*$/, '').trim();
+              const nm = cleaned.includes(':') ? cleaned.split(':')[1].trim() : cleaned;
+              if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(nm)) decls.set(nm, i + 1);
+            }
+          }
+        }
+      }
+      for (const ch of ln) {
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+      }
+    }
+    for (let i = fn.start; i < fn.end; i++) {
+      const depM = /\},\s*\[([^\]]+)\]\s*\)/.exec(renLines[i]);
+      if (!depM) continue;
+      const tokens = depM[1].match(/(?<![.\w$])[A-Za-z_$][A-Za-z0-9_$]*/g) || [];
+      for (const tok of tokens) {
+        const declLine = decls.get(tok);
+        assert(!(declLine && declLine > i + 1), `TDZ bug in ${fn.name}: '${tok}' used in hook deps at L${i + 1} before declaration at L${declLine}`);
+      }
+    }
+  }
+}
+
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 assert(!/理论片|伦理片/.test(readme), 'README must not mention hidden category');

@@ -33,7 +33,24 @@ function findBrowser() {
 
 function startStaticServer() {
   return new Promise((resolve) => {
-    const mockStore = {};
+    const mockStore = {
+      sources: [{ id: 'mocksrc', name: 'Mock', url: 'https://mock.invalid/tvbox.json', kind: 'url', enabled: true, siteCount: 1, liveCount: 0, lastSync: Date.now() }],
+      sites: [{ key: 'mocksite', name: '测试影视站', type: 1, api: 'https://mock.invalid/api.php/provide/vod', enabled: true, searchable: true }]
+    };
+    const mockVodDetail = JSON.stringify({
+      code: 1,
+      list: [{
+        vod_id: '1001',
+        vod_name: '测试剧集',
+        vod_pic: '',
+        vod_year: '2026',
+        type_name: '国产剧',
+        vod_remarks: '更新至第02集',
+        vod_content: '自动化测试剧集简介。',
+        vod_play_from: 'mockm3u8',
+        vod_play_url: '第01集$https://mock.invalid/1.mp4#第02集$https://mock.invalid/2.mp4'
+      }]
+    });
     const srv = http.createServer((req, res) => {
       const u = new URL(req.url || '/', 'http://127.0.0.1');
       if (process.env.DEBUG_UI) console.log('REQ', req.method, u.pathname, u.search);
@@ -59,8 +76,29 @@ function startStaticServer() {
         return;
       }
       if (u.pathname === '/_native/fetch') {
+        let fb = '';
+        req.on('data', (c) => { fb += c; });
+        req.on('end', () => {
+          let reqUrl = '';
+          try { reqUrl = JSON.parse(fb).url || ''; } catch {}
+          if (reqUrl.includes('mock.invalid') && reqUrl.includes('ac=detail')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, status: 200, statusText: 'OK', finalUrl: reqUrl, headers: { 'content-type': 'application/json' }, bodyBase64: Buffer.from(mockVodDetail, 'utf8').toString('base64') }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, status: 503, statusText: 'Mocked', headers: {}, bodyBase64: '' }));
+        });
+        return;
+      }
+      if (u.pathname === '/api/download/list') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, status: 503, statusText: 'Mocked', headers: {}, bodyBase64: '' }));
+        res.end(JSON.stringify([{ id: 'dl1', vodName: '离线测试剧', epName: '第01集', status: 'done', percent: 100, bytes: 102400, playUrl: 'https://mock.invalid/1.mp4' }]));
+        return;
+      }
+      if (u.pathname === '/api/download/stats') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ doneCount: 1, doneBytes: 102400, tempBytes: 0, totalBytes: 102400 }));
         return;
       }
       if (u.pathname === '/local/folders') {
@@ -199,7 +237,19 @@ async function run() {
       { label: 'mobile-land', width: 800, height: 360, mobile: true },
       { label: 'tv', width: 1280, height: 720, mobile: false }
     ];
-    const routes = ['#/', '#/?tab=browse', '#/?tab=search&wd=test', '#/?tab=live', '#/local', '#/library', '#/sites', '#/settings'];
+    const routes = [
+      '#/',
+      '#/?tab=browse',
+      '#/?tab=search&wd=test',
+      '#/?tab=live',
+      '#/detail/mocksite/1001',
+      '#/play/mocksite/1001/0/0',
+      '#/play/download/dl1/0/0',
+      '#/local',
+      '#/library',
+      '#/sites',
+      '#/settings'
+    ];
 
     for (const vp of viewports) {
       await send('Emulation.setDeviceMetricsOverride', {
@@ -210,7 +260,7 @@ async function run() {
       });
       for (const hash of routes) {
         await ev(`location.hash = ${JSON.stringify(hash)}`);
-        await new Promise((r) => setTimeout(r, 450));
+        await new Promise((r) => setTimeout(r, hash.startsWith('#/play/') || hash.startsWith('#/detail/') ? 700 : 450));
         const info = await ev(`(() => {
           const isSet = location.hash === '#/settings';
           const adv = document.querySelector('details.settings-advanced');
@@ -221,6 +271,7 @@ async function run() {
             sw: document.documentElement.scrollWidth,
             theme: document.documentElement.dataset.theme || '',
             hasText: txt.trim().length > 0,
+            hasErrBoundary: txt.includes('页面加载遇到异常'),
             hasHiddenCat: /理论片|伦理片/.test(txt),
             hasTestBtn: isSet ? txt.includes('测试模式') : true,
             hasAdvCollapsed: isSet ? Boolean(adv && !adv.open) : true,
@@ -243,11 +294,12 @@ async function run() {
   console.log('CI_UI_ERRORS:', errors.length, errors);
   const badOverflow = results.filter((x) => x.overflow);
   const badBlank = results.filter((x) => !x.hasText);
+  const badBoundary = results.filter((x) => x.hasErrBoundary);
   const badLeak = results.filter((x) => x.hasHiddenCat);
   const badSettings = results.filter((x) => !x.hasTestBtn || !x.hasQrBtn || !x.hasDavBtn || !x.hasAdvCollapsed);
 
-  if (errors.length || badOverflow.length || badBlank.length || badLeak.length || badSettings.length) {
-    console.error('UI_VERIFY_FAILED', { errors, badOverflow, badBlank, badLeak, badSettings });
+  if (errors.length || badOverflow.length || badBlank.length || badBoundary.length || badLeak.length || badSettings.length) {
+    console.error('UI_VERIFY_FAILED', { errors, badOverflow, badBlank, badBoundary, badLeak, badSettings });
     process.exit(1);
   }
   console.log('CI_UI_VERIFY_ALL_OK');
