@@ -538,6 +538,27 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setScreenBrightness(final float level) {
+            runOnUiThread(() -> {
+                try {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = Math.max(0.03f, Math.min(1.0f, level));
+                    getWindow().setAttributes(lp);
+                } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public float getScreenBrightness() {
+            try {
+                float b = getWindow().getAttributes().screenBrightness;
+                return b > 0f ? b : 0.65f;
+            } catch (Throwable ignored) {
+                return 0.65f;
+            }
+        }
+
+        @JavascriptInterface
         public void pickLocalFolderAsync(final String reqId) {
             runOnUiThread(() -> {
                 pendingDirReqId = reqId;

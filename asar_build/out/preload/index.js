@@ -68,12 +68,28 @@ const IPC = {
   updateCheck: "update:check",
   updateInstall: "update:install",
   updateProgress: "update:progress",
-  streamProbe: "stream:probe"
+  streamProbe: "stream:probe",
+  downloadsList: "downloads:list",
+  downloadsStart: "downloads:start",
+  downloadsCancel: "downloads:cancel",
+  downloadsRemove: "downloads:remove",
+  downloadsOpenFolder: "downloads:open-folder",
+  downloadsProgress: "downloads:progress",
+  subtitlesSearch: "subtitles:search",
+  subtitlesFetch: "subtitles:fetch",
+  danmakuLoad: "danmaku:load",
+  tmdbMeta: "tmdb:meta",
+  castDiscover: "cast:discover",
+  castDlna: "cast:dlna",
+  castHandoff: "cast:handoff",
+  appToggleMini: "app:toggle-mini",
+  playerSaveScreenshot: "player:save-screenshot"
 };
 const api = {
   info: () => electron.ipcRenderer.invoke(IPC.appInfo),
   openExternal: (url) => electron.ipcRenderer.invoke(IPC.openExternal, url),
   toggleMobile: () => electron.ipcRenderer.invoke(IPC.appToggleMobile),
+  toggleMini: (force) => electron.ipcRenderer.invoke(IPC.appToggleMini, force),
   settings: {
     get: () => electron.ipcRenderer.invoke(IPC.settingsGet),
     set: (patch) => electron.ipcRenderer.invoke(IPC.settingsSet, patch)
@@ -186,6 +202,36 @@ const api = {
     listFolders: () => electron.ipcRenderer.invoke(IPC.localListFolders),
     scanFolder: (target) => electron.ipcRenderer.invoke(IPC.localScanFolder, target),
     removeFolder: (id) => electron.ipcRenderer.invoke(IPC.localRemoveFolder, id)
+  },
+  downloads: {
+    list: () => electron.ipcRenderer.invoke(IPC.downloadsList),
+    start: (input) => electron.ipcRenderer.invoke(IPC.downloadsStart, input),
+    cancel: (id) => electron.ipcRenderer.invoke(IPC.downloadsCancel, id),
+    remove: (id, delFile = false) => electron.ipcRenderer.invoke(IPC.downloadsRemove, id, delFile),
+    openFolder: (filePath) => electron.ipcRenderer.invoke(IPC.downloadsOpenFolder, filePath),
+    onProgress: (cb) => {
+      const listener = (_e, item) => cb(item);
+      electron.ipcRenderer.on(IPC.downloadsProgress, listener);
+      return () => electron.ipcRenderer.removeListener(IPC.downloadsProgress, listener);
+    }
+  },
+  subtitles: {
+    search: (query) => electron.ipcRenderer.invoke(IPC.subtitlesSearch, query),
+    fetch: (url) => electron.ipcRenderer.invoke(IPC.subtitlesFetch, url)
+  },
+  danmaku: {
+    load: (title, epIndex) => electron.ipcRenderer.invoke(IPC.danmakuLoad, title, epIndex)
+  },
+  tmdb: {
+    meta: (title, year, kind) => electron.ipcRenderer.invoke(IPC.tmdbMeta, title, year, kind)
+  },
+  cast: {
+    discover: () => electron.ipcRenderer.invoke(IPC.castDiscover),
+    dlna: (ctrlUrl, mediaUrl, title) => electron.ipcRenderer.invoke(IPC.castDlna, ctrlUrl, mediaUrl, title),
+    handoff: (targetUrl, payload) => electron.ipcRenderer.invoke(IPC.castHandoff, targetUrl, payload)
+  },
+  screenshot: {
+    save: (dataUrl, fileName) => electron.ipcRenderer.invoke(IPC.playerSaveScreenshot, dataUrl, fileName)
   }
 };
 electron.contextBridge.exposeInMainWorld("api", api);

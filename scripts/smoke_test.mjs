@@ -90,6 +90,11 @@ const buildAnd = fs.readFileSync(path.join(ROOT, 'build_android_backend.mjs'), '
 assert(buildAnd.includes('function makeAbortError'), 'build_android_backend.mjs must define makeAbortError to prevent Android timeout hangs');
 assert(buildAnd.includes('gh-proxy.com'), 'Android updater must include mirror acceleration fallback');
 assert(main.includes('downloadFastFromMirrors') && main.includes('spawnHotAsarSwapAndRestart'), 'Windows updater must support mirror-accelerated hot app.asar updates');
+const v14 = fs.readFileSync(path.join(ROOT, 'asar_build/out/main/v14_features.js'), 'utf8');
+assert(v14.includes('filterM3u8ForDownload') && v14.includes('discoverDlnaDevices') && v14.includes('setupDesktopTrayAndHotkeys'), 'v14_features.js missing core v1.4.0 features');
+const andTools = fs.readFileSync(path.join(ROOT, 'android_app/src/com/tvbox/desktop/AndroidMediaTools.java'), 'utf8');
+assert(andTools.includes('startDownload') && andTools.includes('discoverDlnaJson'), 'AndroidMediaTools.java missing offline downloader or DLNA');
+assert(ren.includes('longPressSpeed') && ren.includes('tvbox-hold-speed-badge') && ren.includes('runChaseUpdateRadar'), 'renderer missing v1.4.0 gesture/long-press/radar features');
 
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');

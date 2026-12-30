@@ -561,6 +561,208 @@ window.api = {
     accelOrigin: async () => globalThis.location.origin,
     probeStream: wrap((url, referer) => probeStreamQuality(url, referer))
   },
+  downloads: {
+    list: async () => {
+      const r = await fetch('/api/download/list');
+      return r.ok ? r.json() : [];
+    },
+    start: async (input) => {
+      const r = await fetch('/api/download/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input || {})
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || '启动下载失败');
+      return data;
+    },
+    cancel: async (id) => {
+      await fetch('/api/download/cancel?id=' + encodeURIComponent(String(id || '')), { method: 'POST' });
+      return { ok: true };
+    },
+    remove: async (id, delFile = false) => {
+      const r = await fetch('/api/download/remove?id=' + encodeURIComponent(String(id || '')) + '&deleteFile=' + (delFile ? '1' : '0'), { method: 'POST' });
+      return r.ok ? r.json() : [];
+    },
+    openFolder: async () => ({ ok: true, dir: 'Android/data/com.tvbox.desktop/files/Download/TVBox' }),
+    onProgress: (cb) => {
+      let alive = true;
+      const tick = async () => {
+        if (!alive) return;
+        try {
+          const r = await fetch('/api/download/list');
+          if (r.ok) {
+            const list = await r.json();
+            if (Array.isArray(list)) {
+              for (const item of list) cb(item);
+            }
+          }
+        } catch {}
+        if (alive) setTimeout(tick, 900);
+      };
+      const timer = setTimeout(tick, 600);
+      return () => { alive = false; clearTimeout(timer); };
+    }
+  },
+  subtitles: {
+    search: async (query) => {
+      const q = String(query || '').trim();
+      if (!q) return [];
+      try {
+        const u = 'https://rest.opensubtitles.org/search/query-' + encodeURIComponent(q) + '/sublanguageid-chi,zht,zhe,eng';
+        const txt = await fetchText(u, { timeout: 9, headers: { 'User-Agent': 'TemporaryUserAgent' } });
+        const arr = JSON.parse(txt);
+        return Array.isArray(arr) ? arr.slice(0, 14).filter((x) => x?.SubDownloadLink).map((it, idx) => ({
+          id: 'os-' + (it.IDSubtitleFile || idx),
+          name: it.SubFileName || it.MovieName || q,
+          lang: it.LanguageName || '中文',
+          format: String(it.SubFormat || 'srt').toLowerCase(),
+          downloads: Number(it.SubDownloadsCnt) || 0,
+          url: String(it.SubDownloadLink)
+        })) : [];
+      } catch {
+        return [];
+      }
+    },
+    fetch: async (url) => {
+      const txt = await fetchText(String(url || ''), { timeout: 12, headers: { 'User-Agent': 'TemporaryUserAgent' } });
+      return { ok: true, vtt: txt };
+    }
+  },
+  danmaku: {
+    load: async (title, epIndex = 0) => {
+      const cleanTitle = String(title || '').replace(/第[一二三四五六七八九十\\d]+[季部]|Season\\s*\\d+|S\\d+|HD|BD|1080P|4K/gi, '').trim();
+      if (!cleanTitle) return { ok: true, comments: [], source: '' };
+      try {
+        const sTxt = await fetchText('https://api.dandanplay.net/api/v2/search/episodes?anime=' + encodeURIComponent(cleanTitle), { timeout: 8 });
+        const sData = JSON.parse(sTxt);
+        const animes = Array.isArray(sData?.animes) ? sData.animes : [];
+        let episodeId = 0;
+        let matched = '';
+        for (const a of animes) {
+          const eps = Array.isArray(a.episodes) ? a.episodes : [];
+          const pick = eps[epIndex] || eps[0];
+          if (pick?.episodeId) {
+            episodeId = pick.episodeId;
+            matched = (a.animeTitle || cleanTitle) + ' ' + (pick.episodeTitle || '');
+            break;
+          }
+        }
+        if (!episodeId) return { ok: true, comments: [], source: '' };
+        const cTxt = await fetchText('https://api.dandanplay.net/api/v2/comment/' + episodeId + '?withRelated=true', { timeout: 10 });
+        const cData = JSON.parse(cTxt);
+        const comments = (cData?.comments || []).slice(0, 2000).map((c) => {
+          const p = String(c.p || '').split(',');
+          const colInt = parseInt(p[2], 10) || 16777215;
+          return {
+            time: parseFloat(p[0]) || 0,
+            mode: parseInt(p[1], 10) || 1,
+            color: '#' + (colInt & 0xffffff).toString(16).padStart(6, '0'),
+            text: String(c.m || '').trim()
+          };
+        }).filter((c) => c.text).sort((a, b) => a.time - b.time);
+        return { ok: true, comments, source: matched.trim(), count: comments.length };
+      } catch (e) {
+        return { ok: false, comments: [], error: e?.message || String(e) };
+      }
+    }
+  },
+  tmdb: {
+    meta: async (title, year = '', kind = '') => {
+      const st = await getSettings();
+      const apiKey = String(st?.tmdbApiKey || '').trim();
+      if (!apiKey) return { ok: false, disabled: true };
+      const clean = String(title || '').replace(/第[一二三四五六七八九十\\d]+[季部]|Season\\s*\\d+|S\\d+|(HD|BD|TS|TC|1080P|4K).*$/gi, '').trim();
+      if (!clean) return { ok: false };
+      const isBearer = apiKey.length > 48 && apiKey.includes('.');
+      const headers = isBearer ? { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' } : { Accept: 'application/json' };
+      const keyQ = isBearer ? '' : '&api_key=' + encodeURIComponent(apiKey);
+      const tFetch = async (ep) => {
+        for (const host of ['https://api.themoviedb.org/3', 'https://api.tmdb.org/3']) {
+          try {
+            const t = await fetchText(host + ep, { timeout: 8, headers });
+            return JSON.parse(t);
+          } catch {}
+        }
+        return null;
+      };
+      const sd = await tFetch('/search/multi?language=zh-CN&query=' + encodeURIComponent(clean) + keyQ);
+      const list = (sd?.results || []).filter((x) => x.media_type === 'tv' || x.media_type === 'movie');
+      if (!list.length) return { ok: false };
+      const preferTv = /剧|动漫|综艺|季/.test(String(kind || title));
+      let hit = list.find((x) => (preferTv ? x.media_type === 'tv' : x.media_type === 'movie')) || list[0];
+      if (year) {
+        const yHit = list.find((x) => String(x.first_air_date || x.release_date || '').startsWith(String(year)));
+        if (yHit) hit = yHit;
+      }
+      const dd = await tFetch('/' + hit.media_type + '/' + hit.id + '?language=zh-CN&append_to_response=credits' + keyQ);
+      let episodes = [];
+      if (hit.media_type === 'tv' && dd) {
+        const s1 = await tFetch('/tv/' + hit.id + '/season/1?language=zh-CN' + keyQ);
+        episodes = (s1?.episodes || []).map((ep) => ({
+          num: ep.episode_number,
+          name: ep.name || '',
+          overview: ep.overview || '',
+          still: ep.still_path ? 'https://image.tmdb.org/t/p/w300' + ep.still_path : '',
+          runtime: ep.runtime || 0
+        }));
+      }
+      const img = 'https://image.tmdb.org/t/p';
+      return {
+        ok: true,
+        id: hit.id,
+        mediaType: hit.media_type,
+        title: dd?.name || dd?.title || hit.name || hit.title || clean,
+        overview: dd?.overview || hit.overview || '',
+        score: Number(dd?.vote_average || hit.vote_average || 0),
+        backdrop: (dd?.backdrop_path || hit.backdrop_path) ? img + '/w1280' + (dd?.backdrop_path || hit.backdrop_path) : '',
+        poster: (dd?.poster_path || hit.poster_path) ? img + '/w500' + (dd?.poster_path || hit.poster_path) : '',
+        cast: (dd?.credits?.cast || []).slice(0, 10).map((c) => ({
+          name: c.name,
+          character: c.character || '',
+          photo: c.profile_path ? img + '/w185' + c.profile_path : ''
+        })),
+        episodes
+      };
+    }
+  },
+  cast: {
+    discover: async () => {
+      const r = await fetch('/api/cast/discover');
+      return r.ok ? r.json() : [];
+    },
+    dlna: async (controlUrl, mediaUrl, title) => {
+      const r = await fetch('/api/cast/dlna', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ controlUrl, mediaUrl, title })
+      });
+      if (!r.ok) throw new Error('DLNA 投屏失败');
+      return { ok: true };
+    },
+    handoff: async (targetUrl, payload) => {
+      let base = String(targetUrl || '').trim().replace(/\\/+$/, '');
+      if (!/^https?:\\/\\//i.test(base)) base = 'http://' + base;
+      const res = await callNativeFetchBridge(base + '/remote/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      }, 6000);
+      if (!res || res.status < 200 || res.status >= 300) throw new Error('接力连接失败');
+      return { ok: true };
+    }
+  },
+  screenshot: {
+    save: async (dataUrl, fileName) => {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = fileName || 'tvbox-shot.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { ok: true, path: a.download };
+    }
+  },
   parse: {
     list: wrap(() => listParses()),
     resolve: wrap((url, options) => resolvePlayUrl(url, options ?? {})),

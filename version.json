@@ -1,9 +1,9 @@
 {
-  "version": "1.3.6",
+  "version": "1.4.0",
   "buildId": "",
   "buildTime": "",
-  "notes": "重构「继续观看」与「追剧清单」为左完整 2:3 海报 + 右侧信息与暖金进度条紧凑影院横卡（彻底告别竖海报塞横框的大黑边糊底），同步修复本地桌面版打包运行时依赖完整性校验",
-  "apkAssetName": "TVBox-v1.3.6.apk",
+  "notes": "v1.4.0 旗舰大版本：新增离线视频去广告本地下载（Windows+Android）、手机全套手势与可自定义长按屏幕倍速（1.5x–4x）、按剧独立记忆片头片尾、下一集静默预解析秒开、在线搜字幕与 .ass/±0.5s 校准、可选弹弹play实时弹幕、追剧更新雷达 NEW 角标、TMDB 4K 剧照与演员墙、DLNA/跨端接力投屏与虚拟遥控器、桌面全局媒体键/系统托盘/置顶迷你小窗/Alt+Q 老板键及台词截屏长图拼接",
+  "apkAssetName": "TVBox-v1.4.0.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

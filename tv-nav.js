@@ -14,6 +14,8 @@
     '.ep-grid-cell',
     '.ep-timeline-row',
     '.ep-collapse-toggle',
+    '.v14-sub-item',
+    '.dl-card button',
     '.ep-row-card',
     '.ep-jump-btn',
     '.ep-sort-btn',

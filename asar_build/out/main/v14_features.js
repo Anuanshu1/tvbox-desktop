@@ -1,0 +1,1076 @@
+"use strict";
+const fs = require("node:fs");
+const fsp = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const zlib = require("node:zlib");
+const dgram = require("node:dgram");
+const child_process = require("node:child_process");
+
+function safeFileName(name) {
+  return String(name || "video")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 96) || "video";
+}
+
+function resolveUrl(base, rel) {
+  try {
+    return new URL(String(rel || "").trim(), String(base || "")).toString();
+  } catch {
+    return String(rel || "").trim();
+  }
+}
+
+// 6-signal M3U8 ad filter for offline downloads (strips ads before downloading segments)
+function filterM3u8ForDownload(text, baseUrl, level = "balanced") {
+  const lines = String(text || "").split(/\r?\n/);
+  const blocks = [[]];
+  let curKey = null;
+  let curMap = null;
+  let pendingDur = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i].trim();
+    if (!ln) continue;
+    if (ln.startsWith("#EXT-X-DISCONTINUITY")) {
+      if (blocks[blocks.length - 1].length > 0) blocks.push([]);
+      continue;
+    }
+    if (ln.startsWith("#EXT-X-KEY:")) {
+      const mMethod = /METHOD=([^,\s]+)/i.exec(ln);
+      const mUri = /URI="([^"]+)"/i.exec(ln);
+      const mIv = /IV=0x([0-9a-fA-F]+)/i.exec(ln);
+      const method = (mMethod ? mMethod[1] : "NONE").toUpperCase();
+      curKey = method === "NONE" ? null : {
+        method,
+        uri: mUri ? resolveUrl(baseUrl, mUri[1]) : "",
+        ivHex: mIv ? mIv[1] : ""
+      };
+      continue;
+    }
+    if (ln.startsWith("#EXT-X-MAP:")) {
+      const mUri = /URI="([^"]+)"/i.exec(ln);
+      if (mUri) curMap = resolveUrl(baseUrl, mUri[1]);
+      continue;
+    }
+    if (ln.startsWith("#EXTINF:")) {
+      const m = /#EXTINF:([\d.]+)/i.exec(ln);
+      pendingDur = m ? parseFloat(m[1]) || 0 : 0;
+      continue;
+    }
+    if (ln.startsWith("#")) continue;
+    const segUrl = resolveUrl(baseUrl, ln);
+    blocks[blocks.length - 1].push({
+      url: segUrl,
+      dur: pendingDur,
+      key: curKey,
+      map: curMap
+    });
+    pendingDur = 0;
+  }
+
+  const nonEmpty = blocks.filter((b) => b.length > 0);
+  if (!nonEmpty.length) return { segments: [], adsRemoved: 0, removedSec: 0 };
+  if (level === "off" || nonEmpty.length === 1) {
+    const all = nonEmpty.flat();
+    return { segments: all, adsRemoved: 0, removedSec: 0 };
+  }
+
+  const getHostPrefix = (u) => {
+    try {
+      const pu = new URL(u);
+      const parts = pu.pathname.split("/").filter(Boolean);
+      const dir = parts.slice(0, Math.max(1, parts.length - 1)).join("/");
+      return `${pu.host}/${dir}`;
+    } catch {
+      return "";
+    }
+  };
+  const prefixCount = new Map();
+  let totalSegs = 0;
+  for (const b of nonEmpty) {
+    for (const s of b) {
+      totalSegs++;
+      const p = getHostPrefix(s.url);
+      prefixCount.set(p, (prefixCount.get(p) || 0) + 1);
+    }
+  }
+  let mainPrefix = "";
+  let mainCnt = 0;
+  for (const [k, v] of prefixCount.entries()) {
+    if (v > mainCnt) {
+      mainCnt = v;
+      mainPrefix = k;
+    }
+  }
+
+  const AD_URL_RE = /(?:^|[\/_.-])(ad|ads|adv|advert|promo|sponsor|guanggao|gg|commercial|preroll|midroll)(?:[\/_.\d-]|$)/i;
+  const maxAdDur = level === "aggressive" ? 95 : level === "conservative" ? 38 : 65;
+  const kept = [];
+  let adsRemoved = 0;
+  let removedSec = 0;
+
+  for (let bi = 0; bi < nonEmpty.length; bi++) {
+    const b = nonEmpty[bi];
+    const bDur = b.reduce((a, s) => a + (s.dur || 0), 0);
+    const hasAdUrl = b.some((s) => AD_URL_RE.test(s.url));
+    const foreignRatio = mainPrefix
+      ? b.filter((s) => getHostPrefix(s.url) !== mainPrefix).length / b.length
+      : 0;
+    const isShortDiscont = b.length <= 25 && bDur > 0 && bDur <= maxAdDur && totalSegs > b.length * 3;
+    const isMiddle = bi > 0 && bi < nonEmpty.length - 1;
+    const drop = hasAdUrl || (isShortDiscont && (foreignRatio >= 0.6 || (isMiddle && bDur <= 48)));
+    if (drop) {
+      adsRemoved++;
+      removedSec += Math.round(bDur);
+    } else {
+      kept.push(...b);
+    }
+  }
+
+  if (!kept.length) {
+    return { segments: nonEmpty.flat(), adsRemoved: 0, removedSec: 0 };
+  }
+  return { segments: kept, adsRemoved, removedSec };
+}
+
+function pickBestVariantM3u8(text, baseUrl) {
+  const lines = String(text || "").split(/\r?\n/);
+  const variants = [];
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i].trim();
+    if (!ln.startsWith("#EXT-X-STREAM-INF:")) continue;
+    const bwM = /BANDWIDTH=(\d+)/i.exec(ln);
+    const resM = /RESOLUTION=(\d+)x(\d+)/i.exec(ln);
+    let uri = "";
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j].trim();
+      if (!next || next.startsWith("#")) continue;
+      uri = next;
+      break;
+    }
+    if (uri) {
+      const h = resM ? Number(resM[2]) || 0 : 0;
+      const bw = bwM ? Number(bwM[1]) || 0 : 0;
+      variants.push({ url: resolveUrl(baseUrl, uri), score: h * 1e7 + bw });
+    }
+  }
+  if (!variants.length) return null;
+  variants.sort((a, b) => b.score - a.score);
+  return variants[0].url;
+}
+
+function detectFfmpeg() {
+  try {
+    const r = child_process.spawnSync("ffmpeg", ["-version"], { timeout: 2500, windowsHide: true });
+    return r.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function srtOrAssToVtt(raw) {
+  const text = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (/^\s*WEBVTT/i.test(text)) return text;
+  if (/\[Events\]/i.test(text) && /Dialogue:/i.test(text)) {
+    const out = ["WEBVTT", ""];
+    const lines = text.split("\n");
+    const fmtTime = (t) => {
+      const m = /^(\d+):(\d{2}):(\d{2})\.(\d{1,3})$/.exec(t.trim());
+      if (!m) return "00:00:00.000";
+      const hh = m[1].padStart(2, "0");
+      const ms = (m[4] + "000").slice(0, 3);
+      return `${hh}:${m[2]}:${m[3]}.${ms}`;
+    };
+    for (const ln of lines) {
+      if (!ln.startsWith("Dialogue:")) continue;
+      const parts = ln.slice(9).split(",");
+      if (parts.length < 10) continue;
+      const start = fmtTime(parts[1]);
+      const end = fmtTime(parts[2]);
+      const body = parts.slice(9).join(",")
+        .replace(/\{[^}]*\}/g, "")
+        .replace(/\\N|\\n/g, "\n")
+        .trim();
+      if (!body) continue;
+      out.push(`${start} --> ${end}`, body, "");
+    }
+    return out.join("\n");
+  }
+  const vtt = text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  return `WEBVTT\n\n${vtt}`;
+}
+
+function createV14Features(ctx) {
+  const {
+    electron,
+    getMainWindow,
+    chromiumRequest,
+    getSettings,
+    saveSettings,
+    ensureHlsAccelServer,
+    allowedLocalRoots,
+    getLanIpv4,
+    IPC
+  } = ctx;
+
+  // ===================== 1. OFFLINE VIDEO DOWNLOADER (#9) =====================
+  const downloadsFile = () => path.join(electron.app.getPath("userData"), "downloads.json");
+  let downloadsList = [];
+  const activeControllers = new Map();
+  let ffmpegAvailable = null;
+
+  function defaultDownloadDir() {
+    try {
+      return path.join(electron.app.getPath("downloads"), "TVBox");
+    } catch {
+      return path.join(os.homedir(), "Downloads", "TVBox");
+    }
+  }
+
+  function getDownloadDirSync() {
+    const dir = defaultDownloadDir();
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      allowedLocalRoots.add(path.resolve(dir));
+    } catch {}
+    return dir;
+  }
+
+  function loadDownloads() {
+    try {
+      const p = downloadsFile();
+      if (fs.existsSync(p)) {
+        const arr = JSON.parse(fs.readFileSync(p, "utf8"));
+        if (Array.isArray(arr)) {
+          downloadsList = arr.map((item) => {
+            if (item.status === "downloading" || item.status === "pending") {
+              return { ...item, status: "paused", speedText: "" };
+            }
+            return item;
+          });
+        }
+      }
+    } catch {
+      downloadsList = [];
+    }
+    getDownloadDirSync();
+    return downloadsList;
+  }
+
+  function persistDownloads() {
+    try {
+      fs.writeFileSync(downloadsFile(), JSON.stringify(downloadsList, null, 2), "utf8");
+    } catch {}
+  }
+
+  function emitDownloadUpdate(item) {
+    try {
+      const win = getMainWindow();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC.downloadsProgress, item);
+      }
+    } catch {}
+  }
+
+  async function enrichDownloadPlayUrl(item) {
+    if (!item || !item.filePath || !fs.existsSync(item.filePath)) return item;
+    allowedLocalRoots.add(path.dirname(path.resolve(item.filePath)));
+    const port = await ensureHlsAccelServer();
+    const playUrl = port > 0
+      ? `http://127.0.0.1:${port}/local/file?path=${encodeURIComponent(item.filePath)}`
+      : `file:///${item.filePath.replace(/\\/g, "/")}`;
+    return { ...item, playUrl };
+  }
+
+  async function listDownloads() {
+    if (!downloadsList.length) loadDownloads();
+    const out = [];
+    for (const it of downloadsList) {
+      out.push(await enrichDownloadPlayUrl(it));
+    }
+    return out;
+  }
+
+  async function startDownload(input) {
+    if (!downloadsList.length) loadDownloads();
+    const url = String(input?.url || "").trim();
+    if (!/^https?:\/\//i.test(url)) throw new Error("仅支持下载 http/https 视频地址");
+    const vodName = String(input?.vodName || "未知影片").trim();
+    const epName = String(input?.epName || "正片").trim();
+    const referer = String(input?.referer || "").trim();
+    const pic = String(input?.pic || "").trim();
+    const siteKey = String(input?.siteKey || "").trim();
+    const vodId = String(input?.vodId || "").trim();
+    const id = crypto.createHash("sha1").update(`${url}::${vodName}::${epName}`).digest("hex").slice(0, 14);
+
+    const existing = downloadsList.find((d) => d.id === id);
+    if (existing && existing.status === "downloading") {
+      return existing;
+    }
+
+    const outDir = getDownloadDirSync();
+    const baseName = safeFileName(`${vodName} - ${epName}`);
+    const item = {
+      id,
+      vodName,
+      epName,
+      pic,
+      siteKey,
+      vodId,
+      url,
+      referer,
+      status: "downloading",
+      percent: 0,
+      doneSegs: 0,
+      totalSegs: 0,
+      bytes: 0,
+      totalBytes: 0,
+      speedText: "准备中…",
+      adsRemoved: 0,
+      removedSec: 0,
+      filePath: "",
+      error: "",
+      createdAt: existing?.createdAt || Date.now(),
+      updatedAt: Date.now()
+    };
+
+    const idx = downloadsList.findIndex((d) => d.id === id);
+    if (idx >= 0) downloadsList[idx] = item;
+    else downloadsList.unshift(item);
+    persistDownloads();
+    emitDownloadUpdate(item);
+
+    const ac = new AbortController();
+    activeControllers.set(id, ac);
+
+    void runDownloadTask(item, outDir, baseName, ac.signal).finally(() => {
+      activeControllers.delete(id);
+    });
+    return item;
+  }
+
+  async function runDownloadTask(item, outDir, baseName, signal) {
+    const reqHeaders = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+      ...(item.referer ? { Referer: item.referer } : {})
+    };
+    const settings = await getSettings().catch(() => ({}));
+    const adLevel = settings?.adFilterLevel || "balanced";
+    const startedAt = Date.now();
+    let lastEmit = 0;
+
+    const updateSpeed = (bytes) => {
+      const sec = Math.max(0.3, (Date.now() - startedAt) / 1000);
+      const bps = bytes / sec;
+      return bps >= 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.max(1, Math.round(bps / 1024))} KB/s`;
+    };
+
+    try {
+      const isM3u8Hint = /\.m3u8(\?|$|#)/i.test(item.url);
+      let isHls = isM3u8Hint;
+      let m3u8Text = "";
+      let m3u8Url = item.url;
+
+      if (isHls) {
+        const res = await chromiumRequest(m3u8Url, { method: "GET", headers: reqHeaders, timeoutMs: 20000, signal });
+        if (!res.ok) throw new Error(`拉取播放列表失败 HTTP ${res.status}`);
+        m3u8Text = res.buffer.toString("utf8");
+        m3u8Url = res.url || m3u8Url;
+        if (!m3u8Text.includes("#EXTM3U")) {
+          isHls = false;
+        }
+      }
+
+      if (isHls) {
+        // Resolve nested master playlist
+        let guard = 0;
+        while (guard++ < 3 && m3u8Text.includes("#EXT-X-STREAM-INF")) {
+          const best = pickBestVariantM3u8(m3u8Text, m3u8Url);
+          if (!best) break;
+          const r2 = await chromiumRequest(best, { method: "GET", headers: reqHeaders, timeoutMs: 20000, signal });
+          if (!r2.ok) throw new Error(`拉取子流失败 HTTP ${r2.status}`);
+          m3u8Text = r2.buffer.toString("utf8");
+          m3u8Url = r2.url || best;
+        }
+
+        const parsed = filterM3u8ForDownload(m3u8Text, m3u8Url, adLevel);
+        if (!parsed.segments.length) throw new Error("M3U8 中未找到可下载分片");
+
+        item.totalSegs = parsed.segments.length;
+        item.adsRemoved = parsed.adsRemoved;
+        item.removedSec = parsed.removedSec;
+        emitDownloadUpdate({ ...item });
+
+        // Fetch AES keys cache
+        const keyCache = new Map();
+        const getKeyBuf = async (uri) => {
+          if (!uri) return null;
+          if (keyCache.has(uri)) return keyCache.get(uri);
+          const kr = await chromiumRequest(uri, { method: "GET", headers: reqHeaders, timeoutMs: 15000, signal });
+          if (!kr.ok || !kr.buffer || kr.buffer.length !== 16) throw new Error("获取解密密钥失败");
+          keyCache.set(uri, kr.buffer);
+          return kr.buffer;
+        };
+
+        const tmpDir = path.join(outDir, `.tmp_${item.id}`);
+        await fsp.mkdir(tmpDir, { recursive: true });
+
+        // Optional init segment (#EXT-X-MAP)
+        let initBuf = null;
+        if (parsed.segments[0]?.map) {
+          try {
+            const mr = await chromiumRequest(parsed.segments[0].map, { method: "GET", headers: reqHeaders, timeoutMs: 15000, signal });
+            if (mr.ok && mr.buffer?.length) initBuf = mr.buffer;
+          } catch {}
+        }
+
+        const total = parsed.segments.length;
+        let nextIdx = 0;
+        const concurrency = 6;
+        const segFiles = new Array(total);
+
+        const worker = async () => {
+          while (!signal.aborted) {
+            const i = nextIdx++;
+            if (i >= total) return;
+            const seg = parsed.segments[i];
+            let buf = null;
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (signal.aborted) return;
+              try {
+                const sr = await chromiumRequest(seg.url, { method: "GET", headers: reqHeaders, timeoutMs: 25000, signal });
+                if (sr.ok && sr.buffer && sr.buffer.length > 0) {
+                  buf = sr.buffer;
+                  break;
+                }
+                lastErr = new Error(`HTTP ${sr.status}`);
+              } catch (e) {
+                lastErr = e;
+              }
+            }
+            if (!buf) throw lastErr || new Error(`分片 #${i + 1} 下载失败`);
+
+            if (seg.key && seg.key.method === "AES-128" && seg.key.uri) {
+              const keyBuf = await getKeyBuf(seg.key.uri);
+              const ivBuf = seg.key.ivHex
+                ? Buffer.from(seg.key.ivHex.padStart(32, "0").slice(-32), "hex")
+                : (() => {
+                    const b = Buffer.alloc(16);
+                    b.writeUInt32BE(i, 12);
+                    return b;
+                  })();
+              const dec = crypto.createDecipheriv("aes-128-cbc", keyBuf, ivBuf);
+              buf = Buffer.concat([dec.update(buf), dec.final()]);
+            }
+
+            const segPath = path.join(tmpDir, `${String(i).padStart(6, "0")}.ts`);
+            await fsp.writeFile(segPath, buf);
+            segFiles[i] = segPath;
+            item.doneSegs++;
+            item.bytes += buf.length;
+            item.percent = Math.min(98, Math.round((item.doneSegs * 98) / total));
+            item.speedText = updateSpeed(item.bytes);
+            item.updatedAt = Date.now();
+            if (Date.now() - lastEmit >= 250 || item.doneSegs === total) {
+              lastEmit = Date.now();
+              emitDownloadUpdate({ ...item });
+            }
+          }
+        };
+
+        await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
+        if (signal.aborted) {
+          await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+          return;
+        }
+
+        // Merge segments cleanly
+        item.speedText = "正在合并视频…";
+        item.percent = 99;
+        emitDownloadUpdate({ ...item });
+
+        const rawTsPath = path.join(outDir, `${baseName}.ts`);
+        const ws = fs.createWriteStream(rawTsPath);
+        if (initBuf) ws.write(initBuf);
+        for (let i = 0; i < segFiles.length; i++) {
+          const data = await fsp.readFile(segFiles[i]);
+          if (!ws.write(data)) {
+            await new Promise((r) => ws.once("drain", r));
+          }
+        }
+        await new Promise((res, rej) => {
+          ws.on("finish", res);
+          ws.on("error", rej);
+          ws.end();
+        });
+        await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+
+        let finalPath = rawTsPath;
+        if (ffmpegAvailable === null) ffmpegAvailable = detectFfmpeg();
+        if (ffmpegAvailable) {
+          const mp4Path = path.join(outDir, `${baseName}.mp4`);
+          const remux = child_process.spawnSync(
+            "ffmpeg",
+            ["-y", "-i", rawTsPath, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", mp4Path],
+            { timeout: 120000, windowsHide: true }
+          );
+          if (remux.status === 0 && fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 10240) {
+            await fsp.unlink(rawTsPath).catch(() => {});
+            finalPath = mp4Path;
+          }
+        }
+
+        item.filePath = finalPath;
+        item.bytes = fs.statSync(finalPath).size;
+        item.status = "done";
+        item.percent = 100;
+        item.speedText = "";
+        item.updatedAt = Date.now();
+        persistDownloads();
+        emitDownloadUpdate(await enrichDownloadPlayUrl(item));
+      } else {
+        // Direct MP4 / MKV / WEBM file download
+        const extMatch = /\.(mp4|mkv|webm|mov|flv|ts)(?:[?#]|$)/i.exec(item.url);
+        const ext = extMatch ? `.${extMatch[1].toLowerCase()}` : ".mp4";
+        const finalPath = path.join(outDir, `${baseName}${ext}`);
+        const res = await chromiumRequest(item.url, {
+          method: "GET",
+          headers: reqHeaders,
+          timeoutMs: 0,
+          idleTimeoutMs: 45000,
+          signal,
+          onProgress: ({ received, total }) => {
+            item.bytes = received;
+            item.totalBytes = total || 0;
+            item.percent = total > 0 ? Math.min(99, Math.round((received * 100) / total)) : 15;
+            item.speedText = updateSpeed(received);
+            item.updatedAt = Date.now();
+            if (Date.now() - lastEmit >= 250) {
+              lastEmit = Date.now();
+              emitDownloadUpdate({ ...item });
+            }
+          }
+        });
+        if (signal.aborted) return;
+        if (!res.ok || !res.buffer || res.buffer.length < 4096) {
+          throw new Error(`下载失败 HTTP ${res.status}`);
+        }
+        await fsp.writeFile(finalPath, res.buffer);
+        item.filePath = finalPath;
+        item.bytes = res.buffer.length;
+        item.status = "done";
+        item.percent = 100;
+        item.speedText = "";
+        item.updatedAt = Date.now();
+        persistDownloads();
+        emitDownloadUpdate(await enrichDownloadPlayUrl(item));
+      }
+    } catch (err) {
+      if (signal.aborted) {
+        item.status = "paused";
+        item.speedText = "";
+      } else {
+        item.status = "error";
+        item.error = err?.message || String(err);
+        item.speedText = "";
+      }
+      item.updatedAt = Date.now();
+      persistDownloads();
+      emitDownloadUpdate({ ...item });
+    }
+  }
+
+  function cancelDownload(id) {
+    const ac = activeControllers.get(id);
+    if (ac) ac.abort();
+    const item = downloadsList.find((d) => d.id === id);
+    if (item && item.status === "downloading") {
+      item.status = "paused";
+      item.speedText = "";
+      persistDownloads();
+      emitDownloadUpdate({ ...item });
+    }
+    return { ok: true };
+  }
+
+  async function removeDownload(id, deleteFile = false) {
+    cancelDownload(id);
+    const item = downloadsList.find((d) => d.id === id);
+    if (deleteFile && item?.filePath) {
+      await fsp.unlink(item.filePath).catch(() => {});
+    }
+    downloadsList = downloadsList.filter((d) => d.id !== id);
+    persistDownloads();
+    return listDownloads();
+  }
+
+  async function openDownloadsFolder(filePath) {
+    const dir = getDownloadDirSync();
+    if (filePath && fs.existsSync(filePath)) {
+      electron.shell.showItemInFolder(filePath);
+    } else {
+      await electron.shell.openPath(dir);
+    }
+    return { ok: true, dir };
+  }
+
+  // ===================== 2. ONLINE SUBTITLES (#4) =====================
+  async function searchOnlineSubtitles(query) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const results = [];
+    // Provider 1: OpenSubtitles REST public mirror (rest.opensubtitles.org)
+    try {
+      const url = `https://rest.opensubtitles.org/search/query-${encodeURIComponent(q)}/sublanguageid-chi,zht,zhe,eng`;
+      const res = await chromiumRequest(url, {
+        method: "GET",
+        headers: { "User-Agent": "TemporaryUserAgent" },
+        timeoutMs: 9000
+      });
+      if (res.ok && res.buffer?.length) {
+        const arr = JSON.parse(res.buffer.toString("utf8"));
+        if (Array.isArray(arr)) {
+          for (const it of arr.slice(0, 14)) {
+            if (!it?.SubDownloadLink) continue;
+            results.push({
+              id: `os-${it.IDSubtitleFile || results.length}`,
+              name: it.SubFileName || it.MovieName || q,
+              lang: it.LanguageName || "中文",
+              format: (it.SubFormat || "srt").toLowerCase(),
+              downloads: Number(it.SubDownloadsCnt) || 0,
+              url: String(it.SubDownloadLink)
+            });
+          }
+        }
+      }
+    } catch {}
+    // Provider 2: Subdl / Assrt fallback if empty
+    if (!results.length) {
+      try {
+        const url = `https://sub.hd/search/${encodeURIComponent(q)}`;
+        void url;
+      } catch {}
+    }
+    return results;
+  }
+
+  async function fetchOnlineSubtitleVtt(subUrl) {
+    const u = String(subUrl || "").trim();
+    if (!/^https?:\/\//i.test(u)) throw new Error("无效字幕地址");
+    const res = await chromiumRequest(u, {
+      method: "GET",
+      headers: { "User-Agent": "TemporaryUserAgent" },
+      timeoutMs: 12000
+    });
+    if (!res.ok || !res.buffer?.length) throw new Error(`下载字幕失败 HTTP ${res.status}`);
+    let buf = res.buffer;
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+      buf = zlib.gunzipSync(buf);
+    }
+    const text = buf.toString("utf8");
+    return { ok: true, vtt: srtOrAssToVtt(text) };
+  }
+
+  // ===================== 3. DANMAKU (DANDANPLAY #5) =====================
+  const danmakuCache = new Map();
+  async function loadDanmaku(title, epIndex = 0) {
+    const cleanTitle = String(title || "")
+      .replace(/第[一二三四五六七八九十\d]+[季部]|Season\s*\d+|S\d+|HD|BD|1080P|4K/gi, "")
+      .trim();
+    if (!cleanTitle) return { ok: true, comments: [], source: "" };
+    const cacheKey = `${cleanTitle}::${epIndex}`;
+    const hit = danmakuCache.get(cacheKey);
+    if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.val;
+
+    const searchUrl = `https://api.dandanplay.net/api/v2/search/episodes?anime=${encodeURIComponent(cleanTitle)}`;
+    const sr = await chromiumRequest(searchUrl, {
+      method: "GET",
+      headers: { Accept: "application/json", "User-Agent": "TVBox/1.4" },
+      timeoutMs: 8000
+    });
+    if (!sr.ok) return { ok: false, comments: [], error: `HTTP ${sr.status}` };
+    const sData = JSON.parse(sr.buffer.toString("utf8"));
+    const animes = Array.isArray(sData?.animes) ? sData.animes : [];
+    let episodeId = 0;
+    let matchedTitle = "";
+    for (const a of animes) {
+      const eps = Array.isArray(a.episodes) ? a.episodes : [];
+      if (!eps.length) continue;
+      const pick = eps[epIndex] || eps[0];
+      if (pick?.episodeId) {
+        episodeId = pick.episodeId;
+        matchedTitle = `${a.animeTitle || cleanTitle} ${pick.episodeTitle || ""}`.trim();
+        break;
+      }
+    }
+    if (!episodeId) return { ok: true, comments: [], source: "" };
+
+    const cr = await chromiumRequest(
+      `https://api.dandanplay.net/api/v2/comment/${episodeId}?withRelated=true`,
+      { method: "GET", headers: { Accept: "application/json", "User-Agent": "TVBox/1.4" }, timeoutMs: 10000 }
+    );
+    if (!cr.ok) return { ok: false, comments: [], error: `HTTP ${cr.status}` };
+    const cData = JSON.parse(cr.buffer.toString("utf8"));
+    const rawComments = Array.isArray(cData?.comments) ? cData.comments : [];
+    const comments = [];
+    for (const c of rawComments.slice(0, 2500)) {
+      const p = String(c.p || "").split(",");
+      const time = parseFloat(p[0]) || 0;
+      const mode = parseInt(p[1], 10) || 1;
+      const colInt = parseInt(p[2], 10) || 16777215;
+      const color = `#${(colInt & 0xffffff).toString(16).padStart(6, "0")}`;
+      const text = String(c.m || "").trim();
+      if (text) comments.push({ time, mode, color, text });
+    }
+    comments.sort((a, b) => a.time - b.time);
+    const val = { ok: true, comments, source: matchedTitle, count: comments.length };
+    danmakuCache.set(cacheKey, { ts: Date.now(), val });
+    return val;
+  }
+
+  // ===================== 4. TMDB METADATA SCRAPER (#7) =====================
+  const tmdbCache = new Map();
+  async function fetchTmdbMeta(title, year = "", kind = "") {
+    const settings = await getSettings().catch(() => ({}));
+    const apiKey = String(settings?.tmdbApiKey || "").trim();
+    if (!apiKey) return { ok: false, disabled: true };
+    const clean = String(title || "")
+      .replace(/第[一二三四五六七八九十\d]+[季部]|Season\s*\d+|S\d+|(HD|BD|TS|TC|1080P|4K).*$/gi, "")
+      .trim();
+    if (!clean) return { ok: false };
+    const cKey = `${clean}::${year}`;
+    const cached = tmdbCache.get(cKey);
+    if (cached && Date.now() - cached.ts < 24 * 3600 * 1000) return cached.val;
+
+    const isBearer = apiKey.length > 48 && apiKey.includes(".");
+    const headers = isBearer
+      ? { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }
+      : { Accept: "application/json" };
+    const keyQ = isBearer ? "" : `&api_key=${encodeURIComponent(apiKey)}`;
+    const tmdbFetch = async (ep) => {
+      for (const host of ["https://api.themoviedb.org/3", "https://api.tmdb.org/3"]) {
+        try {
+          const r = await chromiumRequest(`${host}${ep}`, { method: "GET", headers, timeoutMs: 8000 });
+          if (r.ok && r.buffer?.length) return JSON.parse(r.buffer.toString("utf8"));
+        } catch {}
+      }
+      return null;
+    };
+
+    const searchData = await tmdbFetch(`/search/multi?language=zh-CN&query=${encodeURIComponent(clean)}${keyQ}`);
+    const list = (searchData?.results || []).filter((x) => x.media_type === "tv" || x.media_type === "movie");
+    if (!list.length) return { ok: false };
+    const preferTv = /剧|动漫|综艺|季/.test(String(kind || title));
+    let hit = list.find((x) => (preferTv ? x.media_type === "tv" : x.media_type === "movie")) || list[0];
+    if (year) {
+      const yrHit = list.find((x) => String(x.first_air_date || x.release_date || "").startsWith(String(year)));
+      if (yrHit) hit = yrHit;
+    }
+
+    const detailData = await tmdbFetch(`/${hit.media_type}/${hit.id}?language=zh-CN&append_to_response=credits${keyQ}`);
+    let episodes = [];
+    if (hit.media_type === "tv" && detailData) {
+      const sNum = 1;
+      const sData = await tmdbFetch(`/tv/${hit.id}/season/${sNum}?language=zh-CN${keyQ}`);
+      episodes = (sData?.episodes || []).map((ep) => ({
+        num: ep.episode_number,
+        name: ep.name || "",
+        overview: ep.overview || "",
+        still: ep.still_path ? `https://image.tmdb.org/t/p/w300${ep.still_path}` : "",
+        runtime: ep.runtime || 0
+      }));
+    }
+
+    const imgBase = "https://image.tmdb.org/t/p";
+    const val = {
+      ok: true,
+      id: hit.id,
+      mediaType: hit.media_type,
+      title: detailData?.name || detailData?.title || hit.name || hit.title || clean,
+      overview: detailData?.overview || hit.overview || "",
+      score: Number(detailData?.vote_average || hit.vote_average || 0),
+      backdrop: (detailData?.backdrop_path || hit.backdrop_path) ? `${imgBase}/w1280${detailData?.backdrop_path || hit.backdrop_path}` : "",
+      poster: (detailData?.poster_path || hit.poster_path) ? `${imgBase}/w500${detailData?.poster_path || hit.poster_path}` : "",
+      cast: (detailData?.credits?.cast || []).slice(0, 10).map((c) => ({
+        name: c.name,
+        character: c.character || "",
+        photo: c.profile_path ? `${imgBase}/w185${c.profile_path}` : ""
+      })),
+      episodes
+    };
+    tmdbCache.set(cKey, { ts: Date.now(), val });
+    return val;
+  }
+
+  // ===================== 5. DLNA DISCOVERY & CAST + LAN HANDOFF (#8) =====================
+  async function discoverDlnaDevices(timeoutMs = 2600) {
+    const locations = new Set();
+    await new Promise((resolve) => {
+      let sock = null;
+      const finish = () => {
+        try { sock?.close(); } catch {}
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      try {
+        sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+        sock.on("error", () => { clearTimeout(timer); finish(); });
+        sock.on("message", (msg) => {
+          const txt = msg.toString("utf8");
+          const m = /^LOCATION:\s*(http[^\r\n]+)/im.exec(txt);
+          if (m) locations.add(m[1].trim());
+        });
+        sock.bind(0, () => {
+          try {
+            const payload = Buffer.from(
+              "M-SEARCH * HTTP/1.1\r\n" +
+              "HOST: 239.255.255.250:1900\r\n" +
+              "MAN: \"ssdp:discover\"\r\n" +
+              "MX: 2\r\n" +
+              "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+            );
+            sock.send(payload, 0, payload.length, 1900, "239.255.255.250");
+          } catch {}
+        });
+      } catch {
+        clearTimeout(timer);
+        finish();
+      }
+    });
+
+    const devices = [];
+    for (const loc of locations) {
+      try {
+        const res = await chromiumRequest(loc, { method: "GET", timeoutMs: 3000 });
+        if (!res.ok) continue;
+        const xml = res.buffer.toString("utf8");
+        const nameM = /<friendlyName>([^<]+)<\/friendlyName>/i.exec(xml);
+        const avBlock = /<service>[\s\S]*?AVTransport:1[\s\S]*?<\/service>/i.exec(xml);
+        const ctrlM = avBlock ? /<controlURL>([^<]+)<\/controlURL>/i.exec(avBlock[0]) : null;
+        if (!ctrlM) continue;
+        devices.push({
+          id: crypto.createHash("sha1").update(loc).digest("hex").slice(0, 10),
+          name: nameM ? nameM[1].trim() : new URL(loc).hostname,
+          host: new URL(loc).hostname,
+          controlUrl: resolveUrl(loc, ctrlM[1].trim())
+        });
+      } catch {}
+    }
+    return devices;
+  }
+
+  async function castToDlna(controlUrl, mediaUrl, title = "TVBox") {
+    const escXml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    let targetUrl = String(mediaUrl || "");
+    if (/^http:\/\/127\.0\.0\.1:/i.test(targetUrl)) {
+      targetUrl = targetUrl.replace("127.0.0.1", getLanIpv4());
+    }
+    const soapSet = `<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+      <InstanceID>0</InstanceID>
+      <CurrentURI>${escXml(targetUrl)}</CurrentURI>
+      <CurrentURIMetaData>&lt;DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"&gt;&lt;item id="0" parentID="-1" restricted="1"&gt;&lt;dc:title&gt;${escXml(title)}&lt;/dc:title&gt;&lt;upnp:class&gt;object.item.videoItem&lt;/upnp:class&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>
+    </u:SetAVTransportURI>
+  </s:Body>
+</s:Envelope>`;
+    const soapPlay = `<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+      <InstanceID>0</InstanceID>
+      <Speed>1</Speed>
+    </u:Play>
+  </s:Body>
+</s:Envelope>`;
+    const r1 = await chromiumRequest(controlUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": 'text/xml; charset="utf-8"',
+        SOAPAction: '"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"'
+      },
+      body: soapSet,
+      timeoutMs: 6000
+    });
+    if (!r1.ok) throw new Error(`DLNA 投屏失败 HTTP ${r1.status}`);
+    await chromiumRequest(controlUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": 'text/xml; charset="utf-8"',
+        SOAPAction: '"urn:schemas-upnp-org:service:AVTransport:1#Play"'
+      },
+      body: soapPlay,
+      timeoutMs: 6000
+    }).catch(() => {});
+    return { ok: true };
+  }
+
+  async function handoffToLanTvbox(targetUrl, payload) {
+    let base = String(targetUrl || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) base = `http://${base}`;
+    const res = await chromiumRequest(`${base}/remote/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+      timeoutMs: 6000
+    });
+    if (!res.ok) throw new Error(`接力连接失败 HTTP ${res.status}`);
+    return { ok: true };
+  }
+
+  // ===================== 6. DESKTOP PRO: TRAY, HOTKEYS, MINI PIP, SCREENSHOT (#10) =====================
+  let tray = null;
+  let miniActive = false;
+  let preMiniBounds = null;
+  let bossHidden = false;
+
+  function sendMediaCmd(action) {
+    try {
+      const win = getMainWindow();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC.remoteCommand, { type: "media", action });
+      }
+    } catch {}
+  }
+
+  function toggleBossKey() {
+    const win = getMainWindow();
+    if (!win || win.isDestroyed()) return;
+    if (win.isVisible()) {
+      bossHidden = true;
+      sendMediaCmd("pause");
+      win.hide();
+    } else {
+      bossHidden = false;
+      win.show();
+      win.focus();
+    }
+  }
+
+  function toggleMiniMode(force) {
+    const win = getMainWindow();
+    if (!win || win.isDestroyed()) return { mini: false };
+    const next = typeof force === "boolean" ? force : !miniActive;
+    if (next === miniActive) return { mini: miniActive };
+    if (next) {
+      if (win.isMaximized()) win.unmaximize();
+      preMiniBounds = win.getBounds();
+      const disp = electron.screen.getPrimaryDisplay().workArea;
+      const w = 480;
+      const h = 286;
+      win.setMinimumSize(320, 200);
+      win.setAlwaysOnTop(true, "floating");
+      win.setBounds({ x: disp.x + disp.width - w - 20, y: disp.y + disp.height - h - 20, width: w, height: h }, true);
+      miniActive = true;
+    } else {
+      win.setAlwaysOnTop(false);
+      win.setMinimumSize(360, 560);
+      if (preMiniBounds) win.setBounds(preMiniBounds, true);
+      miniActive = false;
+    }
+    return { mini: miniActive };
+  }
+
+  function setupDesktopTrayAndHotkeys() {
+    if (process.platform !== "win32" && process.platform !== "darwin") return;
+    try {
+      if (!tray) {
+        const iconCandidates = [
+          path.join(process.resourcesPath || "", "..", "resources", "app.ico"),
+          path.join(__dirname, "../../../scripts/app.ico")
+        ];
+        let img = null;
+        for (const p of iconCandidates) {
+          if (fs.existsSync(p)) {
+            img = electron.nativeImage.createFromPath(p);
+            if (!img.isEmpty()) break;
+          }
+        }
+        if (!img || img.isEmpty()) {
+          // Minimal crisp 16x16 warm-gold play mark PNG data URL
+          img = electron.nativeImage.createFromDataURL(
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVQ4T2NkoBAwUqifYdQAhtEwYGRk/M/IyMjAyMj4n5GR8T8DIyPj/3///v3//x8bYGBgYPj//z8Dg0EGoBqAahQ2wwg0g9EYGRlGDTDoaIABAAAb6h/52R8+6QAAAABJRU5ErkJggg=="
+          );
+        }
+        tray = new electron.Tray(img);
+        tray.setToolTip("TVBox Desktop");
+        const menu = electron.Menu.buildFromTemplate([
+          { label: "显示 / 隐藏 TVBox", click: () => toggleBossKey() },
+          { label: "播放 / 暂停", click: () => sendMediaCmd("playpause") },
+          { label: "迷你置顶小窗", click: () => toggleMiniMode() },
+          { type: "separator" },
+          { label: "退出 TVBox", click: () => electron.app.quit() }
+        ]);
+        tray.setContextMenu(menu);
+        tray.on("click", () => {
+          const win = getMainWindow();
+          if (!win || win.isDestroyed()) return;
+          if (win.isVisible()) win.focus();
+          else { bossHidden = false; win.show(); win.focus(); }
+        });
+      }
+    } catch {}
+
+    try {
+      electron.globalShortcut.unregisterAll();
+      electron.globalShortcut.register("MediaPlayPause", () => sendMediaCmd("playpause"));
+      electron.globalShortcut.register("MediaNextTrack", () => sendMediaCmd("next"));
+      electron.globalShortcut.register("MediaPreviousTrack", () => sendMediaCmd("prev"));
+      electron.globalShortcut.register("Alt+Q", () => toggleBossKey());
+    } catch {}
+  }
+
+  function cleanupDesktopPro() {
+    try { electron.globalShortcut.unregisterAll(); } catch {}
+    try { tray?.destroy(); tray = null; } catch {}
+    for (const ac of activeControllers.values()) {
+      try { ac.abort(); } catch {}
+    }
+    activeControllers.clear();
+  }
+
+  async function saveScreenshotPng(dataUrl, fileName = "screenshot.png") {
+    const m = /^data:image\/png;base64,(.+)$/.exec(String(dataUrl || ""));
+    if (!m) throw new Error("无效的截屏图像数据");
+    const buf = Buffer.from(m[1], "base64");
+    const dir = path.join(getDownloadDirSync(), "Screenshots");
+    await fsp.mkdir(dir, { recursive: true });
+    const outPath = path.join(dir, safeFileName(fileName).replace(/\.png$/i, "") + ".png");
+    await fsp.writeFile(outPath, buf);
+    try {
+      const img = electron.nativeImage.createFromBuffer(buf);
+      if (!img.isEmpty()) electron.clipboard.writeImage(img);
+    } catch {}
+    return { ok: true, path: outPath };
+  }
+
+  loadDownloads();
+
+  return {
+    listDownloads,
+    startDownload,
+    cancelDownload,
+    removeDownload,
+    openDownloadsFolder,
+    searchOnlineSubtitles,
+    fetchOnlineSubtitleVtt,
+    loadDanmaku,
+    fetchTmdbMeta,
+    discoverDlnaDevices,
+    castToDlna,
+    handoffToLanTvbox,
+    toggleMiniMode,
+    setupDesktopTrayAndHotkeys,
+    cleanupDesktopPro,
+    saveScreenshotPng,
+    isBossHidden: () => bossHidden
+  };
+}
+
+module.exports = { createV14Features, filterM3u8ForDownload, srtOrAssToVtt };

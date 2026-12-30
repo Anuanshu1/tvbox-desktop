@@ -13,6 +13,7 @@ const node_tls = require("node:tls");
 const node_os = require("node:os");
 const node_dns = require("node:dns");
 const node_zlib = require("node:zlib");
+const { createV14Features } = require("./v14_features.js");
 function _interopNamespaceDefault(e) {
   const n = Object.create(null, { [Symbol.toStringTag]: { value: "Module" } });
   if (e) {
@@ -98,7 +99,22 @@ const IPC = {
   updateCheck: "update:check",
   updateInstall: "update:install",
   updateProgress: "update:progress",
-  streamProbe: "stream:probe"
+  streamProbe: "stream:probe",
+  downloadsList: "downloads:list",
+  downloadsStart: "downloads:start",
+  downloadsCancel: "downloads:cancel",
+  downloadsRemove: "downloads:remove",
+  downloadsOpenFolder: "downloads:open-folder",
+  downloadsProgress: "downloads:progress",
+  subtitlesSearch: "subtitles:search",
+  subtitlesFetch: "subtitles:fetch",
+  danmakuLoad: "danmaku:load",
+  tmdbMeta: "tmdb:meta",
+  castDiscover: "cast:discover",
+  castDlna: "cast:dlna",
+  castHandoff: "cast:handoff",
+  appToggleMini: "app:toggle-mini",
+  playerSaveScreenshot: "player:save-screenshot"
 };
 const PLACEHOLDERS = [
   ["ac", /\{ac\}/g],
@@ -626,7 +642,12 @@ const DEFAULT_SETTINGS = {
   skipIntroSec: 0,
   skipOutroSec: 0,
   defaultSpeed: 1,
+  longPressSpeed: 2.5,
   defaultVolume: 100,
+  tmdbApiKey: "",
+  danmakuEnabled: false,
+  danmakuOpacity: 0.85,
+  danmakuBlockWords: "",
   webdav: { url: "", username: "", password: "" },
   externalPlayer: { command: "", args: ["{url}"], prefer: ["PotPlayer", "mpv", "VLC"] },
   window: { width: 1440, height: 900 },
@@ -5459,7 +5480,7 @@ function getLanIpv4() {
   }
   return "127.0.0.1";
 }
-const REMOTE_PUSH_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>TVBox 手机扫码推送</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f6f7f9;color:#18191c;padding:20px}.card{max-width:440px;margin:0 auto 14px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 18px rgba(0,0,0,.06)}h1{font-size:18px;margin:0 0 6px}p{margin:0 0 12px;color:#61666d;font-size:13px}input{width:100%;box-sizing:border-box;height:42px;padding:0 12px;border:1px solid #dcdfe6;border-radius:10px;font-size:15px;margin-bottom:10px}button{width:100%;height:42px;border:none;border-radius:10px;background:#fb7299;color:#fff;font-size:15px;font-weight:600}.msg{margin-top:10px;font-size:13px;color:#0f766e}</style></head><body><div class="card"><h1>搜索推送到 TVBox</h1><p>输入影片名，立即在当前设备搜索</p><input id="wd" placeholder="例如：流浪地球"/><button onclick="ss()">立即搜索</button><div id="m1" class="msg"></div></div><div class="card"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id="sn" placeholder="名称（可选）"/><input id="su" placeholder="https://.../sources.json"/><button onclick="sr()">推送并同步</button><div id="m2" class="msg"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>`;
+const REMOTE_PUSH_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/><title>TVBox 虚拟遥控器</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b0c0f;color:#f4f4f5;padding:16px}.card{max-width:440px;margin:0 auto 12px;background:#14161a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px}h1{font-size:16px;margin:0 0 4px;color:#f4f4f5}p{margin:0 0 10px;color:#9ca3af;font-size:12px}input{width:100%;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0d0e11;color:#f4f4f5;font-size:14px;margin-bottom:8px;outline:none}button{width:100%;height:40px;border:none;border-radius:10px;background:#f4f4f5;color:#0b0c0f;font-size:14px;font-weight:600;cursor:pointer}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.btn-dark{background:#1e2128;color:#f4f4f5;border:1px solid rgba(255,255,255,.1)}.btn-gold{background:rgba(226,184,121,.16);color:#e2b879;border:1px solid rgba(226,184,121,.45)}.msg{margin-top:8px;font-size:12px;color:#e2b879;min-height:16px}</style></head><body><div class="card"><h1>虚拟遥控器</h1><p>实时控制当前 TVBox 播放进度与切集</p><div class="row"><button class="btn-dark" onclick="mc('rw')">⏪ -10s</button><button class="btn-gold" onclick="mc('playpause')">⏯ 暂停/播</button><button class="btn-dark" onclick="mc('ff')">+10s ⏩</button></div><div class="row"><button class="btn-dark" onclick="mc('prev')">⏮ 上一集</button><button class="btn-dark" onclick="mc('fs')">⛶ 全屏</button><button class="btn-dark" onclick="mc('next')">下一集 ⏭</button></div><div class="row"><button class="btn-dark" onclick="mc('voldown')">🔉 音量-</button><button class="btn-dark" onclick="mc('skip')">⚡ 跳过+15s</button><button class="btn-dark" onclick="mc('volup')">🔊 音量+</button></div><div id="m0" class="msg"></div></div><div class="card"><h1>语音 / 文字搜片</h1><p>输入片名，立即在大屏或电脑端搜索</p><input id="wd" placeholder="例如：流浪地球 / 法医秦明" onkeydown="if(event.key==='Enter')ss()"/><button onclick="ss()">立即搜索</button><div id="m1" class="msg"></div></div><div class="card"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id="sn" placeholder="名称（可选）"/><input id="su" placeholder="https://.../sources.json"/><button class="btn-dark" onclick="sr()">推送并同步</button><div id="m2" class="msg"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function mc(action){try{await p({type:'media',action});document.getElementById('m0').textContent='已发送：'+action}catch(e){document.getElementById('m0').textContent=e.message}}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送搜索：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>`;
 async function startRemotePushServer() {
   if (remotePushServer && remotePushPort > 0) {
     return { url: `http://${getLanIpv4()}:${remotePushPort}/`, port: remotePushPort };
@@ -5856,7 +5877,19 @@ async function downloadAndInstallUpdate(input) {
   }, 600);
   return { ok: true, mode: "installer", path: targetExe, size: dlExe.buffer.length };
 }
+let v14 = null;
 function registerIpc() {
+  v14 = createV14Features({
+    electron,
+    getMainWindow: () => mainWindow,
+    chromiumRequest,
+    getSettings,
+    saveSettings,
+    ensureHlsAccelServer,
+    allowedLocalRoots,
+    getLanIpv4,
+    IPC
+  });
   const buildInfo = readBuildInfoMain();
   electron.ipcMain.handle(IPC.appInfo, () => {
     return {
@@ -6041,6 +6074,20 @@ function registerIpc() {
     IPC.aiSummaryVisual,
     (_e, input, frames) => summarizeEpisodeVisual(input, frames)
   );
+  electron.ipcMain.handle(IPC.downloadsList, () => v14.listDownloads());
+  electron.ipcMain.handle(IPC.downloadsStart, (_e, input) => v14.startDownload(input));
+  electron.ipcMain.handle(IPC.downloadsCancel, (_e, id) => v14.cancelDownload(id));
+  electron.ipcMain.handle(IPC.downloadsRemove, (_e, id, delFile) => v14.removeDownload(id, Boolean(delFile)));
+  electron.ipcMain.handle(IPC.downloadsOpenFolder, (_e, filePath) => v14.openDownloadsFolder(filePath));
+  electron.ipcMain.handle(IPC.subtitlesSearch, (_e, query) => v14.searchOnlineSubtitles(query));
+  electron.ipcMain.handle(IPC.subtitlesFetch, (_e, url) => v14.fetchOnlineSubtitleVtt(url));
+  electron.ipcMain.handle(IPC.danmakuLoad, (_e, title, epIdx) => v14.loadDanmaku(title, epIdx));
+  electron.ipcMain.handle(IPC.tmdbMeta, (_e, title, year, kind) => v14.fetchTmdbMeta(title, year, kind));
+  electron.ipcMain.handle(IPC.castDiscover, () => v14.discoverDlnaDevices());
+  electron.ipcMain.handle(IPC.castDlna, (_e, ctrlUrl, mediaUrl, title) => v14.castToDlna(ctrlUrl, mediaUrl, title));
+  electron.ipcMain.handle(IPC.castHandoff, (_e, targetUrl, payload) => v14.handoffToLanTvbox(targetUrl, payload));
+  electron.ipcMain.handle(IPC.appToggleMini, (_e, force) => v14.toggleMiniMode(force));
+  electron.ipcMain.handle(IPC.playerSaveScreenshot, (_e, dataUrl, fileName) => v14.saveScreenshotPng(dataUrl, fileName));
 }
 process.on("uncaughtException", (err) => {
   console.error("[main] uncaughtException:", err);
@@ -6068,6 +6115,7 @@ if (!gotLock) {
     await readLocalFoldersRaw();
     await ensureBundledSources();
     await createWindow();
+    v14?.setupDesktopTrayAndHotkeys();
     electron.app.on("activate", () => {
       if (electron.BrowserWindow.getAllWindows().length === 0) void createWindow();
     });
@@ -6087,4 +6135,5 @@ electron.app.on("before-quit", () => {
   } catch {
   }
   stopRemotePushServer();
+  v14?.cleanupDesktopPro();
 });
