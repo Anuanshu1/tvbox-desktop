@@ -165,6 +165,83 @@ public class LocalServer {
     }
 
     private volatile String remoteToken = "";
+    private final Object partyLock = new Object();
+    private String partyCode = "";
+    private JSONObject partyState = null;
+    private final List<JSONObject> partyMessages = new ArrayList<>();
+
+    public String createPartyRoomJson() throws IOException {
+        String baseUrl = startRemoteServer();
+        synchronized (partyLock) {
+            if (partyCode == null || partyCode.isEmpty()) {
+                byte[] b = new byte[3];
+                new java.security.SecureRandom().nextBytes(b);
+                StringBuilder sb = new StringBuilder();
+                for (byte x : b) sb.append(String.format(Locale.ROOT, "%02X", x & 0xff));
+                partyCode = sb.toString();
+            }
+            if (partyState == null) partyState = new JSONObject();
+            String joinUrl = baseUrl + "&party=" + partyCode;
+            try {
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("code", partyCode);
+                res.put("joinUrl", joinUrl);
+                res.put("token", remoteToken);
+                return res.toString();
+            } catch (Throwable e) {
+                return "{\"ok\":false}";
+            }
+        }
+    }
+
+    public String updatePartyStateJson(byte[] reqBody) {
+        synchronized (partyLock) {
+            try {
+                JSONObject patch = new JSONObject(new String(reqBody, StandardCharsets.UTF_8));
+                if (partyState == null) partyState = new JSONObject();
+                Iterator<String> keys = patch.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    partyState.put(k, patch.get(k));
+                }
+                partyState.put("updatedAt", System.currentTimeMillis());
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("code", partyCode);
+                JSONArray msgs = new JSONArray();
+                for (JSONObject m : partyMessages) msgs.put(m);
+                res.put("messages", msgs);
+                return res.toString();
+            } catch (Throwable e) {
+                return "{\"ok\":false}";
+            }
+        }
+    }
+
+    public void leavePartyRoom() {
+        synchronized (partyLock) {
+            partyCode = "";
+            partyState = null;
+            partyMessages.clear();
+        }
+    }
+
+    private void addPartyChat(String sender, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        synchronized (partyLock) {
+            try {
+                JSONObject m = new JSONObject();
+                m.put("id", System.currentTimeMillis() + "-" + partyMessages.size());
+                m.put("sender", sender != null && !sender.isEmpty() ? sender.substring(0, Math.min(20, sender.length())) : "伙伴");
+                String t = text.trim();
+                m.put("text", t.substring(0, Math.min(120, t.length())));
+                m.put("ts", System.currentTimeMillis());
+                partyMessages.add(m);
+                while (partyMessages.size() > 40) partyMessages.remove(0);
+            } catch (Throwable ignored) {}
+        }
+    }
 
     public synchronized String startRemoteServer() throws IOException {
         if (remoteRunning && remoteSocket != null && !remoteSocket.isClosed()) {
@@ -234,6 +311,39 @@ public class LocalServer {
             String reqTok = !headerToken.isEmpty() ? headerToken : (rQuery.get("token") != null ? rQuery.get("token") : "");
             if (remoteToken.isEmpty() || !remoteToken.equals(reqTok)) {
                 sendText(out, 401, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"未授权访问，请扫描二维码访问\"}");
+                return;
+            }
+            if ("GET".equals(method) && "/_party/state".equals(path)) {
+                String code = rQuery.get("code") != null ? rQuery.get("code").trim().toUpperCase(Locale.ROOT) : "";
+                synchronized (partyLock) {
+                    if (partyCode == null || partyCode.isEmpty() || (!code.isEmpty() && !partyCode.equals(code))) {
+                        sendText(out, 404, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"房间不存在\"}");
+                        return;
+                    }
+                    try {
+                        JSONObject res = new JSONObject();
+                        res.put("ok", true);
+                        res.put("code", partyCode);
+                        res.put("state", partyState != null ? partyState : new JSONObject());
+                        JSONArray msgs = new JSONArray();
+                        for (JSONObject m : partyMessages) msgs.put(m);
+                        res.put("messages", msgs);
+                        sendText(out, 200, "application/json; charset=utf-8", res.toString());
+                    } catch (Throwable e) {
+                        sendText(out, 500, "application/json; charset=utf-8", "{\"ok\":false}");
+                    }
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/_party/chat".equals(path)) {
+                if (contentLength <= 0 || contentLength > 4096) {
+                    sendText(out, 400, "application/json; charset=utf-8", "{\"ok\":false}");
+                    return;
+                }
+                byte[] body = readExact(in, contentLength);
+                JSONObject obj = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                addPartyChat(obj.optString("sender", "伙伴"), obj.optString("text", ""));
+                sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
                 return;
             }
             if ("POST".equals(method) && path.startsWith("/remote/push")) {
@@ -481,6 +591,49 @@ public class LocalServer {
                 sendText(out, 200, "application/json; charset=utf-8", mediaTools.listJson(port));
                 return;
             }
+            if ("/api/download/stats".equals(path) && "GET".equals(method)) {
+                sendText(out, 200, "application/json; charset=utf-8", mediaTools.statsJson());
+                return;
+            }
+            if ("/api/download/clear-cache".equals(path) && "POST".equals(method)) {
+                sendText(out, 200, "application/json; charset=utf-8", mediaTools.clearTempCacheJson());
+                return;
+            }
+            if ("/api/download/export".equals(path) && "POST".equals(method)) {
+                try {
+                    sendText(out, 200, "application/json; charset=utf-8", mediaTools.exportToMoviesJson(query.get("id")));
+                } catch (Throwable e) {
+                    sendText(out, 400, "application/json; charset=utf-8", "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+                }
+                return;
+            }
+            if ("/api/party/create".equals(path) && "POST".equals(method)) {
+                sendText(out, 200, "application/json; charset=utf-8", createPartyRoomJson());
+                return;
+            }
+            if ("/api/party/update".equals(path) && "POST".equals(method)) {
+                sendText(out, 200, "application/json; charset=utf-8", updatePartyStateJson(reqBody));
+                return;
+            }
+            if ("/api/party/chat".equals(path) && "POST".equals(method)) {
+                try {
+                    JSONObject obj = new JSONObject(new String(reqBody, StandardCharsets.UTF_8));
+                    addPartyChat(obj.optString("sender", "房主"), obj.optString("text", ""));
+                    sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
+                } catch (Throwable e) {
+                    sendText(out, 400, "application/json; charset=utf-8", "{\"ok\":false}");
+                }
+                return;
+            }
+            if ("/api/party/leave".equals(path) && "POST".equals(method)) {
+                leavePartyRoom();
+                sendText(out, 200, "application/json; charset=utf-8", "{\"ok\":true}");
+                return;
+            }
+            if ("/media/webdav".equals(path) && ("GET".equals(method) || "HEAD".equals(method))) {
+                handleMediaWebdavStream(query.get("libId"), query.get("url"), reqHeaders.get("range"), "HEAD".equals(method), out);
+                return;
+            }
             if ("/api/download/file".equals(path) && ("GET".equals(method) || "HEAD".equals(method))) {
                 File f = mediaTools.findFileById(query.get("id"));
                 if (f == null) {
@@ -507,6 +660,78 @@ public class LocalServer {
 
             handleStaticAsset(path, out);
         } catch (Throwable ignored) {
+        }
+    }
+
+    private void handleMediaWebdavStream(String libId, String targetUrl, String rangeHdr, boolean headOnly, OutputStream out) throws IOException {
+        if (libId == null || libId.isEmpty() || targetUrl == null || targetUrl.isEmpty()) {
+            sendText(out, 403, "text/plain", "Forbidden");
+            return;
+        }
+        String user = "";
+        String pass = "";
+        String libUrl = "";
+        synchronized (storeLock) {
+            File f = new File(dataDir, "media_libs.json");
+            if (f.exists()) {
+                try {
+                    JSONArray arr = new JSONArray(readFileText(f));
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o != null && libId.equals(o.optString("id"))) {
+                            libUrl = o.optString("url", "");
+                            user = o.optString("username", "");
+                            pass = o.optString("password", "");
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (libUrl.isEmpty()) {
+            sendText(out, 403, "text/plain", "Forbidden");
+            return;
+        }
+        URL lu = new URL(libUrl);
+        URL tu = new URL(targetUrl);
+        if (!lu.getProtocol().equalsIgnoreCase(tu.getProtocol()) || !lu.getHost().equalsIgnoreCase(tu.getHost()) || lu.getPort() != tu.getPort()) {
+            sendText(out, 403, "text/plain", "Origin mismatch");
+            return;
+        }
+        HttpURLConnection conn = (HttpURLConnection) tu.openConnection();
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestMethod(headOnly ? "HEAD" : "GET");
+        if (!user.isEmpty()) {
+            String auth = Base64.encodeToString((user + ":" + pass).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+            conn.setRequestProperty("Authorization", "Basic " + auth);
+        }
+        if (rangeHdr != null && !rangeHdr.isEmpty()) conn.setRequestProperty("Range", rangeHdr);
+        try {
+            int code = conn.getResponseCode();
+            String ct = conn.getContentType();
+            if (ct == null || ct.isEmpty()) ct = guessVideoMimeType(targetUrl);
+            String cr = conn.getHeaderField("Content-Range");
+            long cl = conn.getContentLengthLong();
+            StringBuilder hdr = new StringBuilder();
+            hdr.append("HTTP/1.1 ").append(code).append(" OK\r\n");
+            hdr.append("Content-Type: ").append(ct).append("\r\n");
+            hdr.append("Accept-Ranges: bytes\r\n");
+            if (cr != null && !cr.isEmpty()) hdr.append("Content-Range: ").append(cr).append("\r\n");
+            if (cl >= 0) hdr.append("Content-Length: ").append(cl).append("\r\n");
+            hdr.append("Connection: close\r\n\r\n");
+            out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
+            if (!headOnly && code >= 200 && code < 300) {
+                try (InputStream is = conn.getInputStream()) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = is.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            out.flush();
+        } finally {
+            conn.disconnect();
         }
     }
 
@@ -608,6 +833,16 @@ public class LocalServer {
             int timeoutMs = req.optInt("timeoutMs", 20000);
             JSONObject hdrs = req.optJSONObject("headers");
             String bodyStr = req.isNull("body") ? null : req.optString("body", null);
+            if ("PROPFIND".equals(method)) {
+                HttpResult pr = executeRawPropfind(urlStr, hdrs, timeoutMs);
+                respJson.put("ok", pr.status >= 200 && pr.status < 300);
+                respJson.put("status", pr.status);
+                respJson.put("statusText", pr.statusText != null ? pr.statusText : "");
+                respJson.put("finalUrl", pr.finalUrl != null ? pr.finalUrl : urlStr);
+                respJson.put("headers", new JSONObject(pr.headers));
+                respJson.put("bodyBase64", Base64.encodeToString(pr.body, Base64.NO_WRAP));
+                return respJson.toString();
+            }
 
             Map<String, String> headerMap = new HashMap<>();
             if (hdrs != null) {
@@ -631,6 +866,95 @@ public class LocalServer {
             } catch (Throwable ignored) {}
         }
         return respJson.toString();
+    }
+
+    private HttpResult executeRawPropfind(String urlStr, JSONObject hdrs, int timeoutMs) throws IOException {
+        URL u = new URL(urlStr);
+        String proto = u.getProtocol().toLowerCase(Locale.ROOT);
+        if (!"http".equals(proto) && !"https".equals(proto)) throw new IOException("仅支持 http/https");
+        String host = u.getHost();
+        if (host == null || host.isEmpty() || host.startsWith("169.254.")) throw new IOException("非法主机地址");
+        int portNum = u.getPort() > 0 ? u.getPort() : ("https".equals(proto) ? 443 : 80);
+        String reqPath = u.getFile();
+        if (reqPath == null || reqPath.isEmpty()) reqPath = "/";
+        Socket sock;
+        if ("https".equals(proto)) {
+            sock = SSLSocketFactory.getDefault().createSocket();
+        } else {
+            sock = new Socket();
+        }
+        try (Socket s = sock) {
+            s.connect(new java.net.InetSocketAddress(host, portNum), Math.max(3000, Math.min(timeoutMs, 12000)));
+            s.setSoTimeout(Math.max(4000, Math.min(timeoutMs, 15000)));
+            if (s instanceof SSLSocket) {
+                try {
+                    SSLParameters sp = ((SSLSocket) s).getSSLParameters();
+                    sp.setServerNames(Collections.singletonList(new SNIHostName(host)));
+                    ((SSLSocket) s).setSSLParameters(sp);
+                } catch (Throwable ignored) {}
+                ((SSLSocket) s).startHandshake();
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("PROPFIND ").append(reqPath).append(" HTTP/1.1\r\n");
+            sb.append("Host: ").append(u.getAuthority()).append("\r\n");
+            sb.append("Depth: 1\r\n");
+            sb.append("User-Agent: ").append(DEFAULT_UA).append("\r\n");
+            sb.append("Accept-Encoding: identity\r\n");
+            sb.append("Connection: close\r\n");
+            if (hdrs != null) {
+                Iterator<String> keys = hdrs.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    String kl = k.toLowerCase(Locale.ROOT);
+                    if ("host".equals(kl) || "connection".equals(kl) || "accept-encoding".equals(kl) || "depth".equals(kl)) continue;
+                    String v = hdrs.optString(k, "").replace("\r", "").replace("\n", "");
+                    sb.append(k).append(": ").append(v).append("\r\n");
+                }
+            }
+            sb.append("Content-Length: 0\r\n\r\n");
+            OutputStream os = s.getOutputStream();
+            os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            os.flush();
+
+            InputStream in = new BufferedInputStream(s.getInputStream(), 16384);
+            String statusLine = readLine(in);
+            int code = 0;
+            String stText = "";
+            if (statusLine != null) {
+                String[] sp2 = statusLine.split(" ", 3);
+                if (sp2.length >= 2) {
+                    try { code = Integer.parseInt(sp2[1].trim()); } catch (NumberFormatException ignored) {}
+                }
+                if (sp2.length >= 3) stText = sp2[2].trim();
+            }
+            Map<String, String> respHdrs = new HashMap<>();
+            String hl;
+            while ((hl = readLine(in)) != null && !hl.isEmpty()) {
+                int c = hl.indexOf(':');
+                if (c > 0) respHdrs.put(hl.substring(0, c).trim().toLowerCase(Locale.ROOT), hl.substring(c + 1).trim());
+            }
+            byte[] rawBody;
+            String te = respHdrs.getOrDefault("transfer-encoding", "").toLowerCase(Locale.ROOT);
+            if (te.contains("chunked")) {
+                ByteArrayOutputStream chunkOut = new ByteArrayOutputStream();
+                while (true) {
+                    String szLine = readLine(in);
+                    if (szLine == null) break;
+                    int semi = szLine.indexOf(';');
+                    if (semi >= 0) szLine = szLine.substring(0, semi);
+                    int sz;
+                    try { sz = Integer.parseInt(szLine.trim(), 16); } catch (NumberFormatException e) { break; }
+                    if (sz <= 0) break;
+                    byte[] part = readExact(in, sz);
+                    chunkOut.write(part);
+                    readLine(in); // trailing CRLF
+                }
+                rawBody = chunkOut.toByteArray();
+            } else {
+                rawBody = readAll(in);
+            }
+            return new HttpResult(code, stText, urlStr, respHdrs, rawBody);
+        }
     }
 
     private void handleNativeFetch(byte[] body, OutputStream out) throws IOException {

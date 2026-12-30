@@ -1,7 +1,15 @@
 package com.tvbox.desktop;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,7 +55,7 @@ import javax.crypto.spec.SecretKeySpec;
 public class AndroidMediaTools {
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36";
     private static final Pattern AD_URL_RE = Pattern.compile(
-            "(?:^|[/_.-])(ad|ads|adv|advert|promo|sponsor|guanggao|gg|commercial|preroll|midroll)(?:[/_.-\\d]|$)",
+            "(?:^|[/_.-])(ad|ads|adv|advert|promo|sponsor|guanggao|gg|commercial|preroll|midroll)(?:[/_\\.\\d-]|$)",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -65,19 +73,166 @@ public class AndroidMediaTools {
         if (!base.exists()) base.mkdirs();
         this.outDir = base;
         this.metaFile = new File(this.context.getFilesDir(), "downloads_meta.json");
-        cleanOrphanTmpDirs();
         loadMeta();
+        cleanOrphanTmpDirs();
     }
 
     private void cleanOrphanTmpDirs() {
         try {
+            Set<String> keep = new java.util.HashSet<>();
+            synchronized (records) {
+                for (JSONObject r : records) {
+                    if (!"done".equals(r.optString("status"))) keep.add(".tmp_" + r.optString("id"));
+                }
+            }
             File[] list = outDir.listFiles();
             if (list != null) {
                 for (File f : list) {
-                    if (f.isDirectory() && f.getName().startsWith(".tmp_")) deleteTree(f);
+                    if (f.isDirectory() && f.getName().startsWith(".tmp_") && !keep.contains(f.getName())) {
+                        deleteTree(f);
+                    }
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static final String DL_CHANNEL_ID = "tvbox_downloads";
+    private volatile long lastNotifMs = 0L;
+
+    private void postDownloadNotif(String id, String title, int pct, String subText, boolean finished) {
+        try {
+            long now = System.currentTimeMillis();
+            if (!finished && now - lastNotifMs < 900L) return;
+            lastNotifMs = now;
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(DL_CHANNEL_ID, "离线下载进度", NotificationManager.IMPORTANCE_LOW);
+                ch.setSound(null, null);
+                nm.createNotificationChannel(ch);
+            }
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(context, DL_CHANNEL_ID)
+                    : new Notification.Builder(context);
+            b.setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : "TVBox 离线下载")
+                    .setContentText(subText != null ? subText : (pct + "%"))
+                    .setOnlyAlertOnce(true)
+                    .setOngoing(!finished);
+            if (!finished) {
+                b.setProgress(100, Math.max(0, Math.min(100, pct)), false);
+            } else {
+                b.setSmallIcon(android.R.drawable.stat_sys_download_done);
+                b.setProgress(0, 0, false);
+                b.setAutoCancel(true);
+            }
+            int nid = 20000 + Math.abs((id != null ? id : "dl").hashCode() % 10000);
+            nm.notify(nid, b.build());
+        } catch (Throwable ignored) {}
+    }
+
+    private void cancelDownloadNotif(String id) {
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                int nid = 20000 + Math.abs((id != null ? id : "dl").hashCode() % 10000);
+                nm.cancel(nid);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static long treeSize(File f) {
+        if (f == null || !f.exists()) return 0L;
+        if (f.isFile()) return f.length();
+        long sum = 0L;
+        File[] list = f.listFiles();
+        if (list != null) {
+            for (File c : list) sum += treeSize(c);
+        }
+        return sum;
+    }
+
+    public String statsJson() {
+        long doneBytes = 0L;
+        long tempBytes = 0L;
+        int doneCount = 0;
+        synchronized (records) {
+            for (JSONObject o : records) {
+                if ("done".equals(o.optString("status"))) {
+                    File fp = new File(o.optString("filePath", ""));
+                    if (fp.exists() && fp.isFile()) {
+                        doneCount++;
+                        doneBytes += fp.length();
+                    }
+                }
+            }
+        }
+        File[] list = getOutDir().listFiles();
+        if (list != null) {
+            for (File f : list) {
+                if (f.isDirectory() && f.getName().startsWith(".tmp_")) tempBytes += treeSize(f);
+            }
+        }
+        try {
+            JSONObject res = new JSONObject();
+            res.put("dir", getOutDir().getAbsolutePath());
+            res.put("doneCount", doneCount);
+            res.put("doneBytes", doneBytes);
+            res.put("tempBytes", tempBytes);
+            res.put("totalBytes", doneBytes + tempBytes);
+            return res.toString();
+        } catch (Throwable e) {
+            return "{}";
+        }
+    }
+
+    public String clearTempCacheJson() {
+        long freed = 0L;
+        File[] list = getOutDir().listFiles();
+        if (list != null) {
+            for (File f : list) {
+                if (f.isDirectory() && f.getName().startsWith(".tmp_")) {
+                    String tid = f.getName().substring(5);
+                    if (cancelFlags.containsKey(tid)) continue;
+                    freed += treeSize(f);
+                    deleteTree(f);
+                }
+            }
+        }
+        return "{\"ok\":true,\"freed\":" + freed + "}";
+    }
+
+    public String exportToMoviesJson(String id) throws IOException {
+        File src = findFileById(id);
+        if (src == null || !src.exists()) throw new IOException("未找到已完成的离线视频文件");
+        String fileName = src.getName();
+        String mime = fileName.toLowerCase(Locale.ROOT).endsWith(".ts") ? "video/mp2t" : "video/mp4";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver cr = context.getContentResolver();
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TVBox");
+            Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) throw new IOException("系统相册/Movies 写入失败");
+            try (InputStream is = new FileInputStream(src); OutputStream os = cr.openOutputStream(uri)) {
+                if (os == null) throw new IOException("无法打开输出流");
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+            }
+            return "{\"ok\":true,\"path\":\"Movies/TVBox/" + fileName.replace("\"", "") + "\"}";
+        } else {
+            File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TVBox");
+            if (!pub.exists()) pub.mkdirs();
+            File dst = new File(pub, fileName);
+            try (InputStream is = new FileInputStream(src); OutputStream os = new FileOutputStream(dst)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+            }
+            return "{\"ok\":true,\"path\":" + JSONObject.quote(dst.getAbsolutePath()) + "}";
+        }
     }
 
     public void shutdown() {
@@ -253,6 +408,7 @@ public class AndroidMediaTools {
 
     public void removeDownload(String id, boolean deleteFile) {
         cancelDownload(id);
+        cancelDownloadNotif(id);
         synchronized (records) {
             for (int i = records.size() - 1; i >= 0; i--) {
                 JSONObject o = records.get(i);
@@ -267,6 +423,9 @@ public class AndroidMediaTools {
                 }
             }
         }
+        try {
+            if (id != null && !id.isEmpty()) deleteTree(new File(getOutDir(), ".tmp_" + id));
+        } catch (Throwable ignored) {}
         saveMeta();
     }
 
@@ -316,8 +475,30 @@ public class AndroidMediaTools {
                 final AtomicInteger nextIdx = new AtomicInteger(0);
                 final AtomicInteger doneCount = new AtomicInteger(0);
                 final AtomicLong totalBytes = new AtomicLong(0L);
+                final AtomicLong sessionBytes = new AtomicLong(0L);
                 final int total = plan.segments.size();
                 final File[] segFiles = new File[total];
+                final boolean[] alreadyDone = new boolean[total];
+                final String notifTitle = item.optString("vodName", "TVBox") + " " + item.optString("epName", "");
+
+                // True Resume: reuse existing non-empty segments from previous run!
+                for (int ri = 0; ri < total; ri++) {
+                    File existingSf = new File(tmpDir, String.format(Locale.ROOT, "%06d.ts", ri));
+                    if (existingSf.exists() && existingSf.isFile() && existingSf.length() > 0) {
+                        segFiles[ri] = existingSf;
+                        alreadyDone[ri] = true;
+                        doneCount.incrementAndGet();
+                        totalBytes.addAndGet(existingSf.length());
+                    }
+                }
+                if (doneCount.get() > 0) {
+                    int initPct = Math.min(98, (doneCount.get() * 98) / total);
+                    item.put("doneSegs", doneCount.get());
+                    item.put("bytes", totalBytes.get());
+                    item.put("percent", initPct);
+                    item.put("speedText", "断点续传 (" + doneCount.get() + "/" + total + ")…");
+                    postDownloadNotif(id, notifTitle, initPct, "断点续传 " + initPct + "%", false);
+                }
 
                 byte[] initSeg = null;
                 if (plan.segments.get(0).mapUrl != null) {
@@ -332,6 +513,7 @@ public class AndroidMediaTools {
                         while (!cancelled.get() && firstErr[0] == null) {
                             int idx = nextIdx.getAndIncrement();
                             if (idx >= total) return;
+                            if (alreadyDone[idx]) continue;
                             SegInfo seg = plan.segments.get(idx);
                             byte[] data = null;
                             Exception lastE = null;
@@ -376,11 +558,15 @@ public class AndroidMediaTools {
                                 segFiles[idx] = sf;
                                 int dc = doneCount.incrementAndGet();
                                 long tb = totalBytes.addAndGet(data.length);
+                                long sb = sessionBytes.addAndGet(data.length);
+                                int pct = Math.min(98, (dc * 98) / total);
+                                String spd = fmtSpeed(sb, startMs);
                                 item.put("doneSegs", dc);
                                 item.put("bytes", tb);
-                                item.put("percent", Math.min(98, (dc * 98) / total));
-                                item.put("speedText", fmtSpeed(tb, startMs));
+                                item.put("percent", pct);
+                                item.put("speedText", spd);
                                 item.put("updatedAt", System.currentTimeMillis());
+                                postDownloadNotif(id, notifTitle, pct, pct + "% · " + spd, false);
                             } catch (Exception e) {
                                 firstErr[0] = e;
                                 return;
@@ -394,11 +580,13 @@ public class AndroidMediaTools {
                 workers.shutdownNow();
 
                 if (cancelled.get()) {
-                    deleteTree(tmpDir);
+                    cancelDownloadNotif(id);
+                    // Keep tmpDir on pause for true resume!
                     return;
                 }
                 if (firstErr[0] != null) {
-                    deleteTree(tmpDir);
+                    cancelDownloadNotif(id);
+                    // Keep tmpDir on transient network error so retry resumes!
                     throw firstErr[0];
                 }
 
@@ -424,6 +612,7 @@ public class AndroidMediaTools {
                 item.put("speedText", "");
                 item.put("updatedAt", System.currentTimeMillis());
                 saveMeta();
+                postDownloadNotif(id, notifTitle, 100, "下载完成，可离线观看", true);
             } else {
                 // Direct video download
                 String ext = ".mp4";

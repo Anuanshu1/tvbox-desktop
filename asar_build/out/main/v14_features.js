@@ -317,10 +317,11 @@ function createV14Features(ctx) {
       downloadsList = [];
     }
     const dir = getDownloadDirSync();
-    // Clean any orphaned temp segment directories from previous crashes
+    const keepIds = new Set(downloadsList.filter((d) => d.status !== "done").map((d) => `.tmp_${d.id}`));
+    // Clean only orphaned temp directories (keep resumable paused/error task segments!)
     try {
       for (const ent of fs.readdirSync(dir)) {
-        if (ent.startsWith(".tmp_")) {
+        if (ent.startsWith(".tmp_") && !keepIds.has(ent)) {
           fs.rmSync(path.join(dir, ent), { recursive: true, force: true });
         }
       }
@@ -494,11 +495,36 @@ function createV14Features(ctx) {
         let nextIdx = 0;
         const concurrency = 6;
         const segFiles = new Array(total);
+        // True Resume: scan already downloaded segments in tmpDir before launching workers
+        let resumedCount = 0;
+        let resumedBytes = 0;
+        const alreadyDone = new Set();
+        for (let idxCheck = 0; idxCheck < total; idxCheck++) {
+          const sp = path.join(tmpDir, `${String(idxCheck).padStart(6, "0")}.ts`);
+          try {
+            const st = fs.statSync(sp);
+            if (st.isFile() && st.size > 0) {
+              segFiles[idxCheck] = sp;
+              alreadyDone.add(idxCheck);
+              resumedCount++;
+              resumedBytes += st.size;
+            }
+          } catch {}
+        }
+        item.doneSegs = resumedCount;
+        item.bytes = resumedBytes;
+        if (resumedCount > 0) {
+          item.percent = Math.min(98, Math.round((resumedCount * 98) / total));
+          item.speedText = `断点续传 (${resumedCount}/${total})…`;
+          emitDownloadUpdate({ ...item });
+        }
+        let sessionBytes = 0;
 
         const worker = async () => {
           while (!signal.aborted) {
             const i = nextIdx++;
             if (i >= total) return;
+            if (alreadyDone.has(i)) continue;
             const seg = parsed.segments[i];
             let buf = null;
             let lastErr = null;
@@ -537,8 +563,9 @@ function createV14Features(ctx) {
             segFiles[i] = segPath;
             item.doneSegs++;
             item.bytes += buf.length;
+            sessionBytes += buf.length;
             item.percent = Math.min(98, Math.round((item.doneSegs * 98) / total));
-            item.speedText = updateSpeed(item.bytes);
+            item.speedText = updateSpeed(sessionBytes);
             item.updatedAt = Date.now();
             if (Date.now() - lastEmit >= 250 || item.doneSegs === total) {
               lastEmit = Date.now();
@@ -549,7 +576,7 @@ function createV14Features(ctx) {
 
         await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
         if (signal.aborted) {
-          await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+          // Keep tmpDir on pause/abort so resuming picks up immediately!
           return;
         }
 
@@ -671,9 +698,65 @@ function createV14Features(ctx) {
     if (deleteFile && item?.filePath) {
       await fsp.unlink(item.filePath).catch(() => {});
     }
+    const dir = getDownloadDirSync();
+    await fsp.rm(path.join(dir, `.tmp_${id}`), { recursive: true, force: true }).catch(() => {});
     downloadsList = downloadsList.filter((d) => d.id !== id);
     persistDownloads();
     return listDownloads();
+  }
+
+  function dirSizeBytes(dirPath) {
+    let total = 0;
+    try {
+      for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        const fp = path.join(dirPath, ent.name);
+        if (ent.isDirectory()) total += dirSizeBytes(fp);
+        else total += fs.statSync(fp).size || 0;
+      }
+    } catch {}
+    return total;
+  }
+
+  async function getDownloadStorageStats() {
+    const dir = getDownloadDirSync();
+    let doneBytes = 0;
+    let tempBytes = 0;
+    let doneCount = 0;
+    for (const it of downloadsList) {
+      if (it.status === "done" && it.filePath && fs.existsSync(it.filePath)) {
+        doneCount++;
+        try { doneBytes += fs.statSync(it.filePath).size || 0; } catch {}
+      }
+    }
+    try {
+      for (const ent of fs.readdirSync(dir)) {
+        if (ent.startsWith(".tmp_")) tempBytes += dirSizeBytes(path.join(dir, ent));
+      }
+    } catch {}
+    return { dir, doneCount, doneBytes, tempBytes, totalBytes: doneBytes + tempBytes };
+  }
+
+  async function clearDownloadTempCache() {
+    const dir = getDownloadDirSync();
+    let freed = 0;
+    try {
+      for (const ent of fs.readdirSync(dir)) {
+        if (!ent.startsWith(".tmp_")) continue;
+        const id = ent.slice(5);
+        if (activeControllers.has(id)) continue;
+        const full = path.join(dir, ent);
+        freed += dirSizeBytes(full);
+        await fsp.rm(full, { recursive: true, force: true }).catch(() => {});
+      }
+    } catch {}
+    return { ok: true, freed };
+  }
+
+  async function exportDownload(id) {
+    const item = downloadsList.find((d) => d.id === id);
+    if (!item?.filePath || !fs.existsSync(item.filePath)) throw new Error("未找到本地视频文件");
+    electron.shell.showItemInFolder(item.filePath);
+    return { ok: true, path: item.filePath };
   }
 
   async function openDownloadsFolder(filePath) {
@@ -1003,6 +1086,295 @@ function createV14Features(ctx) {
     return { ok: true };
   }
 
+  // ===================== 5b. DOUBAN HOT CHARTS (KEYLESS) =====================
+  const doubanCache = new Map();
+  async function fetchDoubanHot(kind = "tv", start = 0, limit = 18) {
+    const k = String(kind || "tv");
+    const cKey = `${k}:${start}:${limit}`;
+    const hit = doubanCache.get(cKey);
+    if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.val;
+
+    const mapCfg = {
+      tv: { type: "tv", tag: "热门", rexxar: "tv_hot" },
+      movie: { type: "movie", tag: "热门", rexxar: "movie_showing" },
+      show: { type: "tv", tag: "综艺", rexxar: "tv_variety_show" },
+      anime: { type: "tv", tag: "日本动画", rexxar: "tv_animation" }
+    }[k] || { type: "tv", tag: "热门", rexxar: "tv_hot" };
+
+    let items = [];
+    // Endpoint 1: Douban movie search_subjects
+    try {
+      const u1 = `https://movie.douban.com/j/search_subjects?type=${mapCfg.type}&tag=${encodeURIComponent(mapCfg.tag)}&sort=recommend&page_limit=${limit}&page_start=${start}`;
+      const r1 = await chromiumRequest(u1, {
+        method: "GET",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+          Referer: "https://movie.douban.com/",
+          Accept: "application/json"
+        },
+        timeoutMs: 6500
+      });
+      if (r1.ok && r1.buffer?.length) {
+        const j = JSON.parse(r1.buffer.toString("utf8"));
+        if (Array.isArray(j?.subjects)) {
+          items = j.subjects.map((s) => ({
+            id: String(s.id || ""),
+            title: String(s.title || "").trim(),
+            rate: String(s.rate || ""),
+            cover: String(s.cover || ""),
+            isNew: Boolean(s.is_new),
+            kind: k
+          })).filter((x) => x.title);
+        }
+      }
+    } catch {}
+
+    // Fallback Endpoint 2: Douban mobile Rexxar collection
+    if (!items.length) {
+      try {
+        const u2 = `https://m.douban.com/rexxar/api/v2/subject_collection/${mapCfg.rexxar}/items?start=${start}&count=${limit}`;
+        const r2 = await chromiumRequest(u2, {
+          method: "GET",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+            Referer: "https://m.douban.com/",
+            Accept: "application/json"
+          },
+          timeoutMs: 6500
+        });
+        if (r2.ok && r2.buffer?.length) {
+          const j = JSON.parse(r2.buffer.toString("utf8"));
+          const arr = Array.isArray(j?.subject_collection_items) ? j.subject_collection_items : [];
+          items = arr.map((s) => ({
+            id: String(s.id || ""),
+            title: String(s.title || "").trim(),
+            rate: s.rating?.value ? String(Number(s.rating.value).toFixed(1)) : "",
+            cover: String(s.cover?.url || s.pic?.normal || ""),
+            isNew: false,
+            kind: k
+          })).filter((x) => x.title);
+        }
+      } catch {}
+    }
+
+    const val = { ok: items.length > 0, kind: k, items };
+    if (items.length) doubanCache.set(cKey, { ts: Date.now(), val });
+    return val;
+  }
+
+  // ===================== 5c. PRIVATE CLOUD / NAS MEDIA LIBS (ALIST / WEBDAV / EMBY) =====================
+  const mediaLibsFile = () => path.join(electron.app.getPath("userData"), "media_libs.json");
+  let mediaLibsCache = null;
+  const VIDEO_EXT_RE = /\.(mp4|mkv|webm|mov|avi|flv|ts|m4v|m3u8|rmvb|wmv)$/i;
+
+  function loadMediaLibs() {
+    if (mediaLibsCache) return mediaLibsCache;
+    try {
+      const p = mediaLibsFile();
+      if (fs.existsSync(p)) {
+        const arr = JSON.parse(fs.readFileSync(p, "utf8"));
+        if (Array.isArray(arr)) {
+          mediaLibsCache = arr;
+          return mediaLibsCache;
+        }
+      }
+    } catch {}
+    mediaLibsCache = [];
+    return mediaLibsCache;
+  }
+
+  function listMediaLibs() {
+    return loadMediaLibs().map((s) => ({ ...s }));
+  }
+
+  function saveMediaLibs(list) {
+    const clean = (Array.isArray(list) ? list : []).slice(0, 24).map((s) => ({
+      id: String(s.id || crypto.randomBytes(6).toString("hex")),
+      name: String(s.name || "私人媒体库").trim().slice(0, 60),
+      type: ["alist", "webdav", "emby"].includes(s.type) ? s.type : "alist",
+      url: String(s.url || "").trim().replace(/\/+$/, ""),
+      username: String(s.username || "").trim(),
+      password: String(s.password || ""),
+      token: String(s.token || "").trim(),
+      rootPath: String(s.rootPath || "/").trim() || "/"
+    })).filter((s) => /^https?:\/\//i.test(s.url));
+    mediaLibsCache = clean;
+    try {
+      fs.writeFileSync(mediaLibsFile(), JSON.stringify(clean, null, 2), "utf8");
+    } catch {}
+    return clean;
+  }
+
+  function getMediaLibById(id) {
+    return loadMediaLibs().find((x) => x.id === id) || null;
+  }
+
+  async function browseMediaLib(id, dirPath = "") {
+    const lib = getMediaLibById(id);
+    if (!lib) throw new Error("未找到该云盘/媒体库配置");
+    const chkHost = new URL(lib.url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (chkHost.startsWith("169.254.") || chkHost.startsWith("fe80:")) {
+      throw new Error("禁止访问云元数据地址");
+    }
+    const port = await ensureHlsAccelServer();
+
+    if (lib.type === "alist") {
+      const targetPath = String(dirPath || lib.rootPath || "/").replace(/\/{2,}/g, "/") || "/";
+      const headers = { "Content-Type": "application/json", Accept: "application/json" };
+      if (lib.token) headers.Authorization = lib.token;
+      const r = await chromiumRequest(`${lib.url}/api/fs/list`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ path: targetPath, password: lib.password || "", page: 1, per_page: 200, refresh: false }),
+        timeoutMs: 12000
+      });
+      if (!r.ok) throw new Error(`Alist 请求失败 HTTP ${r.status}`);
+      const j = JSON.parse(r.buffer.toString("utf8"));
+      if (j.code && j.code !== 200) throw new Error(j.message || `Alist 错误 ${j.code}`);
+      const list = Array.isArray(j?.data?.content) ? j.data.content : [];
+      const items = [];
+      for (const it of list) {
+        const name = String(it.name || "");
+        const fullPath = `${targetPath === "/" ? "" : targetPath}/${name}`;
+        if (it.is_dir) {
+          items.push({ name, isDir: true, path: fullPath, size: 0, thumb: it.thumb || "" });
+        } else if (VIDEO_EXT_RE.test(name)) {
+          const encodedPath = fullPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+          const rawUrl = it.raw_url || `${lib.url}/d${encodedPath}${it.sign ? `?sign=${encodeURIComponent(it.sign)}` : ""}`;
+          items.push({ name, isDir: false, path: fullPath, size: Number(it.size) || 0, thumb: it.thumb || "", playUrl: rawUrl });
+        }
+      }
+      items.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, "zh-CN") : a.isDir ? -1 : 1));
+      return { ok: true, libName: lib.name, type: lib.type, path: targetPath, items };
+    }
+
+    if (lib.type === "emby") {
+      const apiKey = lib.token || lib.password;
+      if (!apiKey) throw new Error("请填写 Emby / Jellyfin API Key");
+      const base = lib.url;
+      let endpoint = `${base}/Items?api_key=${encodeURIComponent(apiKey)}&Fields=Overview,ProductionYear&SortBy=DateCreated,SortName&SortOrder=Descending&Limit=120`;
+      if (dirPath) {
+        endpoint += `&ParentId=${encodeURIComponent(dirPath)}`;
+      } else {
+        endpoint += `&Recursive=true&IncludeItemTypes=Movie,Series`;
+      }
+      const r = await chromiumRequest(endpoint, { method: "GET", headers: { Accept: "application/json" }, timeoutMs: 12000 });
+      if (!r.ok) throw new Error(`Emby/Jellyfin 请求失败 HTTP ${r.status}`);
+      const j = JSON.parse(r.buffer.toString("utf8"));
+      const arr = Array.isArray(j?.Items) ? j.Items : [];
+      const items = arr.map((it) => {
+        const isDir = it.IsFolder || it.Type === "Series" || it.Type === "Season" || it.Type === "BoxSet";
+        const thumb = it.ImageTags?.Primary
+          ? `${base}/Items/${encodeURIComponent(it.Id)}/Images/Primary?maxWidth=400&api_key=${encodeURIComponent(apiKey)}`
+          : "";
+        const playUrl = !isDir
+          ? `${base}/Videos/${encodeURIComponent(it.Id)}/stream?static=true&api_key=${encodeURIComponent(apiKey)}`
+          : "";
+        return {
+          name: it.Name || "未命名",
+          isDir: Boolean(isDir),
+          path: String(it.Id || ""),
+          year: it.ProductionYear ? String(it.ProductionYear) : "",
+          size: 0,
+          thumb,
+          playUrl
+        };
+      });
+      return { ok: true, libName: lib.name, type: lib.type, path: dirPath || "/", items };
+    }
+
+    // WebDAV PROPFIND depth 1
+    const baseUrlObj = new URL(lib.url + "/");
+    const relPath = String(dirPath || lib.rootPath || "/").replace(/^\/+/, "");
+    const reqUrl = new URL(relPath, baseUrlObj).toString();
+    const authHdr = lib.username ? `Basic ${Buffer.from(`${lib.username}:${lib.password || ""}`).toString("base64")}` : "";
+    const r = await chromiumRequest(reqUrl, {
+      method: "PROPFIND",
+      headers: {
+        Depth: "1",
+        ...(authHdr ? { Authorization: authHdr } : {})
+      },
+      timeoutMs: 12000
+    });
+    if (!r.ok && r.status !== 207) throw new Error(`WebDAV 连接失败 HTTP ${r.status}`);
+    const xml = r.buffer.toString("utf8");
+    const responses = xml.match(/<(?:[\w-]+:)?response\b[\s\S]*?<\/(?:[\w-]+:)?response>/gi) || [];
+    const items = [];
+    const reqPathNorm = new URL(reqUrl).pathname.replace(/\/+$/, "");
+    for (const block of responses) {
+      const hrefM = /<(?:[\w-]+:)?href[^>]*>([^<]+)<\/(?:[\w-]+:)?href>/i.exec(block);
+      if (!hrefM) continue;
+      const rawHref = hrefM[1].trim();
+      let absU;
+      try { absU = new URL(rawHref, reqUrl); } catch { continue; }
+      const pNorm = absU.pathname.replace(/\/+$/, "");
+      if (pNorm === reqPathNorm) continue;
+      const isDir = /<(?:[\w-]+:)?collection\b/i.test(block) || rawHref.endsWith("/");
+      const name = decodeURIComponent(pNorm.split("/").pop() || "");
+      if (!name || name.startsWith(".")) continue;
+      const sizeM = /<(?:[\w-]+:)?getcontentlength[^>]*>(\d+)<\/(?:[\w-]+:)?getcontentlength>/i.exec(block);
+      const size = sizeM ? Number(sizeM[1]) || 0 : 0;
+      const relOut = absU.pathname.startsWith(baseUrlObj.pathname)
+        ? "/" + absU.pathname.slice(baseUrlObj.pathname.length).replace(/^\/+/, "")
+        : absU.pathname;
+      if (isDir) {
+        items.push({ name, isDir: true, path: relOut, size: 0, thumb: "" });
+      } else if (VIDEO_EXT_RE.test(name)) {
+        const playUrl = port > 0
+          ? `http://127.0.0.1:${port}/media/webdav?libId=${encodeURIComponent(lib.id)}&url=${encodeURIComponent(absU.toString())}`
+          : absU.toString();
+        items.push({ name, isDir: false, path: relOut, size, thumb: "", playUrl });
+      }
+    }
+    items.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, "zh-CN") : a.isDir ? -1 : 1));
+    return { ok: true, libName: lib.name, type: lib.type, path: dirPath || "/", items };
+  }
+
+  // ===================== 5d. LAN WATCH PARTY CLIENT HELPERS =====================
+  function parseLanPartyTarget(targetUrl) {
+    let raw = String(targetUrl || "").trim();
+    if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+    const parsed = new URL(raw);
+    if (!isPrivateLanHost(parsed.hostname) && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
+      throw new Error("一起看房间仅支持局域网内设备连接");
+    }
+    return {
+      origin: parsed.origin,
+      token: parsed.searchParams.get("token") || "",
+      code: parsed.searchParams.get("party") || ""
+    };
+  }
+
+  async function pollLanParty(targetUrl, roomCode) {
+    const t = parseLanPartyTarget(targetUrl);
+    const code = String(roomCode || t.code || "").trim().toUpperCase();
+    const u = `${t.origin}/_party/state?code=${encodeURIComponent(code)}${t.token ? `&token=${encodeURIComponent(t.token)}` : ""}`;
+    const r = await chromiumRequest(u, {
+      method: "GET",
+      headers: t.token ? { "X-TVBox-Token": t.token } : {},
+      timeoutMs: 4500
+    });
+    if (!r.ok) throw new Error(r.status === 401 ? "配对令牌无效" : `房间同步失败 HTTP ${r.status}`);
+    return JSON.parse(r.buffer.toString("utf8"));
+  }
+
+  async function sendLanPartyChat(targetUrl, roomCode, sender, text) {
+    const t = parseLanPartyTarget(targetUrl);
+    const code = String(roomCode || t.code || "").trim().toUpperCase();
+    const u = `${t.origin}/_party/chat?code=${encodeURIComponent(code)}${t.token ? `&token=${encodeURIComponent(t.token)}` : ""}`;
+    const r = await chromiumRequest(u, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(t.token ? { "X-TVBox-Token": t.token } : {})
+      },
+      body: JSON.stringify({ code, sender: String(sender || "观影伙伴").slice(0, 20), text: String(text || "").slice(0, 120) }),
+      timeoutMs: 4500
+    });
+    if (!r.ok) throw new Error(`发送消息失败 HTTP ${r.status}`);
+    return { ok: true };
+  }
+
   // ===================== 6. DESKTOP PRO: TRAY, HOTKEYS, MINI PIP, SCREENSHOT (#10) =====================
   let tray = null;
   let miniActive = false;
@@ -1137,10 +1509,20 @@ function createV14Features(ctx) {
     cancelDownload,
     removeDownload,
     openDownloadsFolder,
+    getDownloadStorageStats,
+    clearDownloadTempCache,
+    exportDownload,
     searchOnlineSubtitles,
     fetchOnlineSubtitleVtt,
     loadDanmaku,
     fetchTmdbMeta,
+    fetchDoubanHot,
+    listMediaLibs,
+    saveMediaLibs,
+    browseMediaLib,
+    getMediaLibById,
+    pollLanParty,
+    sendLanPartyChat,
     discoverDlnaDevices,
     castToDlna,
     handoffToLanTvbox,

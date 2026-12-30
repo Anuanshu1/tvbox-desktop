@@ -108,6 +108,14 @@ assert(mainAct.includes('setAllowFileAccess(false)') && mainAct.includes('BRIGHT
 assert(java.includes('remoteToken') && java.includes('mediaTools.shutdown()'), 'LocalServer.java missing remoteToken auth or mediaTools shutdown');
 assert(andTools.includes('assertSafeRemoteUrl') && andTools.includes('mediaSeq'), 'AndroidMediaTools.java missing SSRF guard or RFC 8216 mediaSeq IV fix');
 
+// 4c. Verify v1.5.0 APK crash fix & full feature suite
+assert(!andTools.includes('[/_.-\\\\d]'), 'AndroidMediaTools.java must NOT use invalid ICU regex range [/_.-\\d]');
+assert(andTools.includes('exportToMoviesJson') && andTools.includes('postDownloadNotif'), 'AndroidMediaTools.java missing Movies export or download progress notification');
+assert(mainAct.includes('setBackgroundAudio') && mainAct.includes('MediaSession'), 'MainActivity.java missing background audio MediaSession support');
+assert(java.includes('executeRawPropfind') && java.includes('createPartyRoomJson'), 'LocalServer.java missing raw PROPFIND or Watch Party support');
+assert(v14.includes('fetchDoubanHot') && v14.includes('browseMediaLib') && v14.includes('clearDownloadTempCache'), 'v14_features.js missing v1.5.0 Douban/MediaLib/cache APIs');
+assert(ren.includes('player-resume-toast') && ren.includes('sleepCustomMin') && ren.includes('applyCasSharpen') && ren.includes('applyVoiceMode') && ren.includes('pin-lock-overlay') && ren.includes('webdavAutoSync') && ren.includes('largeTextMode'), 'renderer missing v1.5.0 features');
+
 // 5. Verify README stays clean
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 assert(!/理论片|伦理片/.test(readme), 'README must not mention hidden category');

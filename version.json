@@ -1,9 +1,9 @@
 {
-  "version": "1.4.1",
+  "version": "1.5.0",
   "buildId": "",
   "buildTime": "",
-  "notes": "v1.4.1 安全加固与 Bug 修复：收紧本地媒体服务 CORS 与目录软链校验、为局域网扫码遥控新增一次性随机配对令牌、全链路拦截回环/元数据 SSRF 与非 http/https 协议、修复去广告后 AES-128 离线解密偏移及并发下载上限、消除手势 OSD 潜在 XSS 与退出播放亮度恢复、加固 Android WebView 沙箱及冷启动安全区保护",
-  "apkAssetName": "TVBox-v1.4.1.apk",
+  "notes": "v1.5.0 全能影院大版本：修复安卓冷启动崩溃（ICU 正则）、新增定时自动暂停（5/15/30/60分/播完本集/自定义）、播放页 96 分精致打磨（浮层续播提示、标题同行操作、线性图标统一、音量悬停展开、更多工具收纳）、新增豆瓣热门榜单、搜索聚合去重与电视扫码输字、WebDAV 无感自动云同步、画面比例裁切、人声增强夜间模式、WebGL CAS 实时画质锐化、卡顿自动热切源、真断点续传与安卓相册导出/后台听剧、Alist/WebDAV/Emby 私人云盘挂载、双语字幕与 A-B 复读、观影统计、客厅大字模式、家庭 4 位 PIN 锁及局域网一起看房间",
+  "apkAssetName": "TVBox-v1.5.0.apk",
   "sourcesUrl": "https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json",
   "latestReleaseUrl": "https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest"
 }

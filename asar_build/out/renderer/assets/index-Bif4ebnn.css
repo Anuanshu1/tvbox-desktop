@@ -9650,3 +9650,413 @@ video::cue {
     padding: 0 16px;
   }
 }
+
+/* ==========================================================================
+   v1.5.0 Player 96-Score Polish + Sleep Timer + CAS + Douban + Stats + PIN + Large Text
+   ========================================================================== */
+.player-title-head {
+  align-items: center;
+  gap: 12px;
+}
+
+.player-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.show-mobile-only-flex {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .show-mobile-only-flex {
+    display: flex !important;
+  }
+}
+
+/* Floating auto-fade resume toast inside player stage bottom-left */
+.player-resume-toast {
+  position: absolute;
+  left: 16px;
+  bottom: 58px;
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 15, 18, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 184, 121, 0.35);
+  color: #f4f4f5;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: tvboxFadeInUp 0.25s ease-out;
+}
+
+.player-resume-toast-btn {
+  border: none;
+  background: rgba(226, 184, 121, 0.2);
+  color: #e2b879;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.player-resume-toast-btn:hover {
+  background: rgba(226, 184, 121, 0.32);
+}
+
+@keyframes tvboxFadeInUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Unified linear control bar icons & hover-expand volume slider */
+.art-video-player .tvbox-ep-btn.is-icon-only {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  height: 28px;
+  color: rgba(255, 255, 255, 0.88);
+  gap: 0;
+}
+
+.art-video-player .tvbox-ep-btn.is-icon-only:hover {
+  color: #ffffff;
+}
+
+.art-video-player .tvbox-in-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 4px;
+  transition: gap 0.2s ease;
+}
+
+.art-video-player .tvbox-in-vol .tvbox-in-vol-range,
+.art-video-player .tvbox-in-vol .tvbox-in-vol-pct {
+  width: 0 !important;
+  min-width: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  margin: 0 !important;
+  padding: 0 !important;
+  transition: width 0.2s ease, opacity 0.18s ease, margin 0.2s ease;
+}
+
+.art-video-player .tvbox-in-vol:hover,
+.art-video-player .tvbox-in-vol:focus-within {
+  gap: 6px;
+}
+
+.art-video-player .tvbox-in-vol:hover .tvbox-in-vol-range,
+.art-video-player .tvbox-in-vol:focus-within .tvbox-in-vol-range {
+  width: 68px !important;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.art-video-player .tvbox-in-vol:hover .tvbox-in-vol-pct,
+.art-video-player .tvbox-in-vol:focus-within .tvbox-in-vol-pct {
+  width: auto !important;
+  opacity: 0.82;
+}
+
+/* Right-side Episode Panel visual balance surface (Desktop) */
+@media (min-width: 901px) {
+  .cinema-player-side {
+    background: #121318;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  :root:not([data-theme="dark"]) .cinema-player-side {
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.07);
+  }
+}
+
+/* WebGL CAS Sharpen overlay & Bilingual Subtitle #2 overlay */
+.tvbox-cas-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tvbox-sub2-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  max-width: 86%;
+  z-index: 32;
+  pointer-events: none;
+  text-align: center;
+  color: #f7e4b6;
+  font-size: calc(var(--tvbox-sub-size, 18px) * 0.88);
+  font-weight: 500;
+  line-height: 1.38;
+  white-space: pre-line;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.85);
+}
+
+/* Douban Hot Charts horizontal strip */
+.hot-kind-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hot-scroll-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: none;
+}
+
+.hot-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+
+.hot-card {
+  flex: 0 0 148px;
+  width: 148px;
+}
+
+@media (max-width: 768px) {
+  .hot-card {
+    flex: 0 0 112px;
+    width: 112px;
+  }
+}
+
+/* Watch Stats Dashboard */
+.stats-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 768px) {
+  .stats-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stats-kpi-card {
+  background: var(--surface-card, #14161a);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.stats-kpi-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: #e2b879;
+  line-height: 1.2;
+}
+
+.stats-kpi-lbl {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-top: 4px;
+}
+
+.stats-charts-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 820px) {
+  .stats-charts-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.stats-chart-card {
+  padding: 16px;
+}
+
+.stats-chart-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  color: var(--text);
+}
+
+.stats-bars-7d {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  height: 128px;
+  align-items: end;
+}
+
+.stats-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  gap: 6px;
+}
+
+.stats-bar-track {
+  flex: 1;
+  width: 100%;
+  max-width: 24px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.stats-bar-fill {
+  width: 100%;
+  background: linear-gradient(180deg, #e2b879 0%, rgba(226, 184, 121, 0.45) 100%);
+  border-radius: 6px;
+  transition: height 0.3s ease;
+}
+
+.stats-bar-lbl {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.stats-hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Living Room Large-Text Mode (TV / Senior friendly) */
+:root[data-large-text="1"] {
+  font-size: 18px;
+}
+
+:root[data-large-text="1"] .vod-card-title,
+:root[data-large-text="1"] .resume-hcard-title {
+  font-size: 16px;
+}
+
+:root[data-large-text="1"] .btn,
+:root[data-large-text="1"] .chip,
+:root[data-large-text="1"] .player-tool-chip {
+  font-size: 14.5px;
+  min-height: 38px;
+}
+
+:root[data-large-text="1"] .bili-section-title,
+:root[data-large-text="1"] .page-title {
+  font-size: 22px;
+}
+
+/* Family 4-Digit PIN Privacy Lock Overlay */
+.pin-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(10, 11, 14, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.pin-lock-card {
+  width: 100%;
+  max-width: 310px;
+  background: #14161b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  padding: 26px 22px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.pin-lock-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f4f4f5;
+}
+
+.pin-lock-sub {
+  font-size: 12.5px;
+  color: #9ca3af;
+  margin-top: 6px;
+}
+
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 20px 0 14px;
+}
+
+.pin-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  transition: all 0.15s ease;
+}
+
+.pin-dot.filled {
+  background: #e2b879;
+  border-color: #e2b879;
+  transform: scale(1.1);
+}
+
+.pin-err {
+  color: #f87171;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.pin-key {
+  height: 48px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f4f5;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.pin-key:hover,
+.pin-key:focus-visible {
+  background: rgba(226, 184, 121, 0.2);
+  border-color: rgba(226, 184, 121, 0.5);
+  outline: none;
+}
+
+.pin-key:active {
+  transform: scale(0.95);
+}

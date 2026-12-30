@@ -114,7 +114,19 @@ const IPC = {
   castDlna: "cast:dlna",
   castHandoff: "cast:handoff",
   appToggleMini: "app:toggle-mini",
-  playerSaveScreenshot: "player:save-screenshot"
+  playerSaveScreenshot: "player:save-screenshot",
+  downloadsStats: "downloads:stats",
+  downloadsClearCache: "downloads:clear-cache",
+  downloadsExport: "downloads:export",
+  discoverDoubanHot: "discover:douban-hot",
+  mediaLibList: "medialib:list",
+  mediaLibSave: "medialib:save",
+  mediaLibBrowse: "medialib:browse",
+  partyCreate: "party:create",
+  partyUpdate: "party:update",
+  partyPoll: "party:poll",
+  partyChat: "party:chat",
+  partyLeave: "party:leave"
 };
 const PLACEHOLDERS = [
   ["ac", /\{ac\}/g],
@@ -4374,6 +4386,62 @@ async function ensureHlsAccelServer() {
           res.end(r.buffer || Buffer.alloc(0));
           return;
         }
+        if (u.pathname === "/media/webdav" && (req.method === "GET" || req.method === "HEAD")) {
+          const libId = u.searchParams.get("libId") || "";
+          const targetUrl = u.searchParams.get("url") || "";
+          const lib = v14?.getMediaLibById?.(libId);
+          if (!lib || !targetUrl) {
+            res.writeHead(403, corsHeaders);
+            res.end("Forbidden");
+            return;
+          }
+          let libOrigin = "";
+          let targetOrigin = "";
+          try {
+            libOrigin = new URL(lib.url).origin;
+            targetOrigin = new URL(targetUrl).origin;
+          } catch {
+            res.writeHead(400, corsHeaders);
+            res.end("Bad URL");
+            return;
+          }
+          if (libOrigin !== targetOrigin) {
+            res.writeHead(403, corsHeaders);
+            res.end("Origin mismatch");
+            return;
+          }
+          const reqOpts = { method: req.method, url: targetUrl, session: electron.session.defaultSession, useSessionCookies: false };
+          const upReq = electron.net.request(reqOpts);
+          if (lib.username) {
+            upReq.setHeader("Authorization", `Basic ${Buffer.from(`${lib.username}:${lib.password || ""}`).toString("base64")}`);
+          }
+          if (typeof req.headers.range === "string" && req.headers.range) {
+            upReq.setHeader("Range", req.headers.range);
+          }
+          let headersSent = false;
+          req.on("close", () => { try { upReq.abort(); } catch {} });
+          upReq.on("response", (upRes) => {
+            const outHdrs = { ...corsHeaders, "Cache-Control": "no-store" };
+            for (const hk of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+              const v = upRes.headers[hk];
+              if (v) outHdrs[hk] = Array.isArray(v) ? v.join(", ") : String(v);
+            }
+            if (!outHdrs["content-type"]) outHdrs["content-type"] = guessVideoMime(targetUrl);
+            headersSent = true;
+            res.writeHead(upRes.statusCode || 200, outHdrs);
+            upRes.on("data", (chunk) => { if (!res.destroyed) res.write(chunk); });
+            upRes.on("end", () => { if (!res.destroyed) res.end(); });
+            upRes.on("error", () => { if (!res.destroyed) res.end(); });
+          });
+          upReq.on("error", () => {
+            if (!headersSent && !res.destroyed) {
+              res.writeHead(502, corsHeaders);
+              res.end("Upstream WebDAV error");
+            }
+          });
+          upReq.end();
+          return;
+        }
         if (u.pathname === "/local/file" && (req.method === "GET" || req.method === "HEAD")) {
           const filePath = u.searchParams.get("path") || "";
           if (!filePath || !isAllowedLocalVideoPath(filePath)) {
@@ -5515,6 +5583,17 @@ function buildRemotePushHtml(token) {
   return REMOTE_PUSH_HTML.replace("headers:{'Content-Type':'application/json'}", `headers:{'Content-Type':'application/json','X-TVBox-Token':${safeTok}}`);
 }
 const REMOTE_PUSH_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/><title>TVBox 虚拟遥控器</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b0c0f;color:#f4f4f5;padding:16px}.card{max-width:440px;margin:0 auto 12px;background:#14161a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px}h1{font-size:16px;margin:0 0 4px;color:#f4f4f5}p{margin:0 0 10px;color:#9ca3af;font-size:12px}input{width:100%;height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#0d0e11;color:#f4f4f5;font-size:14px;margin-bottom:8px;outline:none}button{width:100%;height:40px;border:none;border-radius:10px;background:#f4f4f5;color:#0b0c0f;font-size:14px;font-weight:600;cursor:pointer}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.btn-dark{background:#1e2128;color:#f4f4f5;border:1px solid rgba(255,255,255,.1)}.btn-gold{background:rgba(226,184,121,.16);color:#e2b879;border:1px solid rgba(226,184,121,.45)}.msg{margin-top:8px;font-size:12px;color:#e2b879;min-height:16px}</style></head><body><div class="card"><h1>虚拟遥控器</h1><p>实时控制当前 TVBox 播放进度与切集</p><div class="row"><button class="btn-dark" onclick="mc('rw')">⏪ -10s</button><button class="btn-gold" onclick="mc('playpause')">⏯ 暂停/播</button><button class="btn-dark" onclick="mc('ff')">+10s ⏩</button></div><div class="row"><button class="btn-dark" onclick="mc('prev')">⏮ 上一集</button><button class="btn-dark" onclick="mc('fs')">⛶ 全屏</button><button class="btn-dark" onclick="mc('next')">下一集 ⏭</button></div><div class="row"><button class="btn-dark" onclick="mc('voldown')">🔉 音量-</button><button class="btn-dark" onclick="mc('skip')">⚡ 跳过+15s</button><button class="btn-dark" onclick="mc('volup')">🔊 音量+</button></div><div id="m0" class="msg"></div></div><div class="card"><h1>语音 / 文字搜片</h1><p>输入片名，立即在大屏或电脑端搜索</p><input id="wd" placeholder="例如：流浪地球 / 法医秦明" onkeydown="if(event.key==='Enter')ss()"/><button onclick="ss()">立即搜索</button><div id="m1" class="msg"></div></div><div class="card"><h1>推送在线视频源</h1><p>粘贴 JSON 订阅地址</p><input id="sn" placeholder="名称（可选）"/><input id="su" placeholder="https://.../sources.json"/><button class="btn-dark" onclick="sr()">推送并同步</button><div id="m2" class="msg"></div></div><script>async function p(d){const r=await fetch('/remote/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});if(!r.ok)throw new Error('HTTP '+r.status)}async function mc(action){try{await p({type:'media',action});document.getElementById('m0').textContent='已发送：'+action}catch(e){document.getElementById('m0').textContent=e.message}}async function ss(){const wd=document.getElementById('wd').value.trim();if(!wd)return;try{await p({type:'search',wd});document.getElementById('m1').textContent='已推送搜索：'+wd}catch(e){document.getElementById('m1').textContent=e.message}}async function sr(){const url=document.getElementById('su').value.trim(),name=document.getElementById('sn').value.trim();if(!/^https?:\\/\\//i.test(url))return;try{await p({type:'source',url,name});document.getElementById('m2').textContent='已推送订阅源'}catch(e){document.getElementById('m2').textContent=e.message}}</script></body></html>`;
+let lanPartyRoom = null;
+function ensureLanPartyRoom() {
+  if (!lanPartyRoom) {
+    lanPartyRoom = {
+      code: node_crypto.randomBytes(3).toString("hex").toUpperCase(),
+      state: { title: "", epName: "", siteKey: "", vodId: "", lineIndex: 0, epIndex: 0, url: "", time: 0, paused: true, updatedAt: Date.now() },
+      messages: []
+    };
+  }
+  return lanPartyRoom;
+}
 async function startRemotePushServer() {
   if (remotePushServer && remotePushPort > 0) {
     return { url: `http://${getLanIpv4()}:${remotePushPort}/?token=${remotePushToken}`, port: remotePushPort, token: remotePushToken };
@@ -5524,6 +5603,51 @@ async function startRemotePushServer() {
     const srv = node_http.createServer((req, res) => {
       const parsedU = new URL(req.url || "/", "http://127.0.0.1");
       const reqTok = String(req.headers["x-tvbox-token"] || parsedU.searchParams.get("token") || "");
+      if (parsedU.pathname === "/_party/state" && req.method === "GET") {
+        if (!remotePushToken || reqTok !== remotePushToken) {
+          res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
+          res.end('{"ok":false,"error":"未授权"}');
+          return;
+        }
+        const code = String(parsedU.searchParams.get("code") || "").trim().toUpperCase();
+        if (!lanPartyRoom || (code && lanPartyRoom.code !== code)) {
+          res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+          res.end('{"ok":false,"error":"房间不存在或已关闭"}');
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, code: lanPartyRoom.code, state: lanPartyRoom.state, messages: lanPartyRoom.messages.slice(-30) }));
+        return;
+      }
+      if (parsedU.pathname === "/_party/chat" && req.method === "POST") {
+        if (!remotePushToken || reqTok !== remotePushToken) {
+          res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
+          res.end('{"ok":false}');
+          return;
+        }
+        let body = "";
+        req.on("data", (c) => { body += c; if (body.length > 4096) req.destroy(); });
+        req.on("end", () => {
+          try {
+            const msg = JSON.parse(body || "{}");
+            const code = String(msg.code || parsedU.searchParams.get("code") || "").trim().toUpperCase();
+            if (!lanPartyRoom || (code && lanPartyRoom.code !== code)) {
+              res.writeHead(404); res.end('{"ok":false}'); return;
+            }
+            const text = String(msg.text || "").trim().slice(0, 120);
+            if (text) {
+              const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, sender: String(msg.sender || "伙伴").slice(0, 20), text, ts: Date.now() };
+              lanPartyRoom.messages.push(entry);
+              if (lanPartyRoom.messages.length > 40) lanPartyRoom.messages.splice(0, lanPartyRoom.messages.length - 40);
+            }
+            res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+            res.end('{"ok":true}');
+          } catch {
+            res.writeHead(400); res.end('{"ok":false}');
+          }
+        });
+        return;
+      }
       if (req.method === "POST" && parsedU.pathname === "/remote/push") {
         if (!remotePushToken || reqTok !== remotePushToken) {
           res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
@@ -6147,6 +6271,40 @@ function registerIpc() {
   electron.ipcMain.handle(IPC.castHandoff, (_e, targetUrl, payload) => v14.handoffToLanTvbox(targetUrl, payload));
   electron.ipcMain.handle(IPC.appToggleMini, (_e, force) => v14.toggleMiniMode(force));
   electron.ipcMain.handle(IPC.playerSaveScreenshot, (_e, dataUrl, fileName) => v14.saveScreenshotPng(dataUrl, fileName));
+  electron.ipcMain.handle(IPC.downloadsStats, () => v14.getDownloadStorageStats());
+  electron.ipcMain.handle(IPC.downloadsClearCache, () => v14.clearDownloadTempCache());
+  electron.ipcMain.handle(IPC.downloadsExport, (_e, id) => v14.exportDownload(id));
+  electron.ipcMain.handle(IPC.discoverDoubanHot, (_e, kind, start, limit) => v14.fetchDoubanHot(kind, start, limit));
+  electron.ipcMain.handle(IPC.mediaLibList, () => v14.listMediaLibs());
+  electron.ipcMain.handle(IPC.mediaLibSave, (_e, list) => v14.saveMediaLibs(list));
+  electron.ipcMain.handle(IPC.mediaLibBrowse, (_e, id, dirPath) => v14.browseMediaLib(id, dirPath));
+  electron.ipcMain.handle(IPC.partyCreate, async () => {
+    const info = await startRemotePushServer();
+    const room = ensureLanPartyRoom();
+    const joinUrl = `${info.url}&party=${encodeURIComponent(room.code)}`;
+    return { ok: true, code: room.code, joinUrl, token: info.token };
+  });
+  electron.ipcMain.handle(IPC.partyUpdate, (_e, state) => {
+    const room = ensureLanPartyRoom();
+    room.state = { ...room.state, ...(state || {}), updatedAt: Date.now() };
+    return { ok: true, code: room.code, messages: room.messages.slice(-30) };
+  });
+  electron.ipcMain.handle(IPC.partyPoll, (_e, targetUrl, code) => v14.pollLanParty(targetUrl, code));
+  electron.ipcMain.handle(IPC.partyChat, (_e, targetUrl, code, sender, text) => {
+    if (!targetUrl && lanPartyRoom) {
+      const t = String(text || "").trim().slice(0, 120);
+      if (t) {
+        lanPartyRoom.messages.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, sender: String(sender || "房主").slice(0, 20), text: t, ts: Date.now() });
+        if (lanPartyRoom.messages.length > 40) lanPartyRoom.messages.splice(0, lanPartyRoom.messages.length - 40);
+      }
+      return { ok: true };
+    }
+    return v14.sendLanPartyChat(targetUrl, code, sender, text);
+  });
+  electron.ipcMain.handle(IPC.partyLeave, () => {
+    lanPartyRoom = null;
+    return { ok: true };
+  });
 }
 process.on("uncaughtException", (err) => {
   console.error("[main] uncaughtException:", err);

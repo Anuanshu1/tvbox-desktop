@@ -1,6 +1,6 @@
 {
   "name": "tvbox-desktop",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "TVBox - 影院级极简影视聚合客户端",
   "main": "./out/main/index.js",
   "license": "MIT",

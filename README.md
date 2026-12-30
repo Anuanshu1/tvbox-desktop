@@ -6,10 +6,10 @@
 
 前往本仓库 **[Releases → `latest`](https://github.com/Anuanshu1/tvbox-desktop/releases/tag/latest)** 下载最新自动构建产物：
 
-- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.4.1.exe`
-- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.4.1.exe`
-- **Windows 增量热更包（自动触发，约 1 MB）**：`TVBox-app-v1.4.1.asar.gz`
-- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.4.1.apk`
+- **Windows 安装版（NSIS 安装器）**：`TVBox-Desktop-Setup-v1.5.0.exe`
+- **Windows 便携免安装版**：`TVBox-Desktop-Portable-v1.5.0.exe`
+- **Windows 增量热更包（自动触发，约 1 MB）**：`TVBox-app-v1.5.0.asar.gz`
+- **Android 手机 + TCL 智能电视通用版**：`TVBox-v1.5.0.apk`
 - **在线视频源订阅地址**（在软件「影视源 → 添加订阅」填入一次，后续点「同步」即可秒更源，无需重装）：
   ```text
   https://raw.githubusercontent.com/Anuanshu1/tvbox-desktop/main/sources.json
@@ -23,7 +23,7 @@
 - **5 源渐进式非阻塞搜索**：聚合搜索满 5 个源响应（或 2.6 秒兜底）即刻呈现并锁定卡片位置，可直接点击观看，剩余慢源在后台静默补全且卡片绝不跳动。
 - **极速翻页与自动熔断**：每页固定 20 部（5×4 均衡网格），分类列表与浏览分页超时收紧至 5s，异常站点自动冷却 90s（不再拖慢每次翻页），并支持双端缓存与下一页预加载。
 - **多源封面秒切与兜底**：优先高速图床 CDN，2.2s 超时自动切备用源封面，最后一张 4.5s 未出图自动回退渐变首字封面，告别灰框卡顿。
-- **旗舰观影与多端生态（v1.4.0）**：支持去广告离线视频下载到本地（直链 MP4 / HLS M3U8 并发下载与 AES-128 解密）、可自定义长按屏幕倍速（1.5x～4.0x）与手机亮度/音量/进度手势、按剧独立记忆片头片尾、下一集预解析秒开、在线搜字幕与 `.ass`/±0.5s 偏移校准、可选实时弹幕、追剧更新雷达 `NEW` 角标、可选 TMDB 4K 剧照与演员墙、DLNA 投屏/跨端接力续播/虚拟遥控器，以及桌面端系统托盘、全局媒体键、置顶迷你小窗、`Alt+Q` 老板键与台词截屏拼图。
+- **全能影院生态与精细体验（v1.5.0）**：支持去广告离线下载真断点续传与安卓相册导出/通知栏进度、定时自动暂停（5/15/30/60 分/播完本集/自定义）、豆瓣热门发现榜单、搜索结果智能聚合去重与电视扫码输字、WebDAV 无感自动云同步、画面比例裁切（适应/铺满/16:9/4:3）、Web Audio 人声增强夜间模式、WebGL CAS 实时画质锐化、播放卡顿自动保进度热切源、Alist/WebDAV/Emby/Jellyfin 私人云盘与 NAS 媒体库直连、手机熄屏后台听剧、双语副字幕与 A-B 复读、观影数据统计、客厅大字模式、家庭 4 位 PIN 隐私锁及局域网「一起看」同步房间。
 - **极速增量热更新 + 全平台镜像加速（v1.3.4）**：Windows 端后续版本更新自动优先下载 ~1 MB `app.asar.gz`（内置 SHA-256 校验 + 备份回滚 + 自动重启，免重下 116 MB 整包），Windows / Android 手机 / TCL 电视均内置 GitHub 加速镜像自动测速与回退。
 - **TCL 智能电视适配**：支持 Leanback 桌面横幅、方向键二维空间导航、全屏播放确认暂停/左右快进退/返回退出（修复重复进入同集不自动全屏与双倍 seek 问题）。
 - **安全加固与稳定性提升（v1.4.1）**：收紧本地媒体服务 CORS 与目录软链校验、局域网遥控器与跨端接力新增随机配对令牌鉴权、离线下载与投屏全链路防御 SSRF、修复去广告后加密流 AES-128 解密序列号与并发排队、加固 Android WebView 沙箱及退出播放器自动恢复系统亮度。
@@ -32,7 +32,7 @@
 
 每次推送到 `main` 分支，GitHub Actions 会并行自动执行：
 1. **Android + TV 构建（`ubuntu-latest`）**：JS 语法校验 → 打包 Android 前后端 → 编译、对齐、签名并校验通用 APK。
-2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.4.1.exe`、便携版 `TVBox-Desktop-Portable-v1.4.1.exe` 及 ~1 MB 增量热更包 `TVBox-app-v1.4.1.asar.gz`。
+2. **Windows EXE 构建（`windows-latest`）**：JS 语法校验 → 安装运行依赖 → 使用 `electron-builder` 生成 NSIS 安装器 `TVBox-Desktop-Setup-v1.5.0.exe`、便携版 `TVBox-Desktop-Portable-v1.5.0.exe` 及 ~1 MB 增量热更包 `TVBox-app-v1.5.0.asar.gz`。
 3. **自动发布（`publish-release`）**：汇总双端产物并自动更新 `latest` Release（推送 `v*` 标签会自动创建对应的版本 Release）。
 
 > 若希望每次云端 APK 使用与本地相同的签名证书（支持无缝覆盖安装），请在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_B64`、`KEYSTORE_PASS`、`KEY_ALIAS`。

@@ -3,15 +3,24 @@ package com.tvbox.desktop;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.UiModeManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -43,6 +52,11 @@ public class MainActivity extends Activity {
     private volatile boolean tvMode = false;
     private volatile boolean textInputMode = false;
     private volatile boolean darkTheme = true;
+    private volatile boolean bgAudioMode = false;
+    private volatile String bgAudioTitle = "TVBox 后台听剧";
+    private PowerManager.WakeLock bgWakeLock = null;
+    private MediaSession mediaSession = null;
+    private BroadcastReceiver mediaActionReceiver = null;
     private volatile int insetTopDp = 0;
     private volatile int insetBottomDp = 0;
     private long lastBackMs = 0L;
@@ -449,8 +463,147 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final String BG_AUDIO_CH = "tvbox_bg_audio";
+    private static final int BG_AUDIO_NOTIF_ID = 19901;
+
+    private void sendMediaActionToWeb(String action) {
+        runOnUiThread(() -> {
+            if (webView == null || isDestroyed() || isFinishing()) return;
+            String safe = JSONObject.quote("{\"type\":\"media\",\"action\":" + JSONObject.quote(action) + "}");
+            webView.evaluateJavascript("window.__tvboxRemotePush && window.__tvboxRemotePush(" + safe + ");", null);
+        });
+    }
+
+    private void applyBackgroundAudio(boolean enabled, String title) {
+        bgAudioMode = enabled;
+        if (title != null && !title.isEmpty()) bgAudioTitle = title;
+        try {
+            if (enabled) {
+                if (bgWakeLock == null) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) {
+                        bgWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TVBox:BgAudio");
+                        bgWakeLock.setReferenceCounted(false);
+                    }
+                }
+                if (bgWakeLock != null && !bgWakeLock.isHeld()) {
+                    bgWakeLock.acquire(4 * 60 * 60 * 1000L);
+                }
+                if (mediaSession == null) {
+                    mediaSession = new MediaSession(this, "TVBoxMediaSession");
+                    mediaSession.setCallback(new MediaSession.Callback() {
+                        @Override public void onPlay() { sendMediaActionToWeb("playpause"); }
+                        @Override public void onPause() { sendMediaActionToWeb("playpause"); }
+                        @Override public void onSkipToNext() { sendMediaActionToWeb("next"); }
+                        @Override public void onSkipToPrevious() { sendMediaActionToWeb("prev"); }
+                    });
+                    mediaSession.setPlaybackState(new PlaybackState.Builder()
+                            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                            .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                            .build());
+                    mediaSession.setActive(true);
+                }
+                if (mediaActionReceiver == null) {
+                    mediaActionReceiver = new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context c, Intent i) {
+                            String act = i != null ? i.getStringExtra("act") : null;
+                            if (act != null) sendMediaActionToWeb(act);
+                        }
+                    };
+                    IntentFilter inf = new IntentFilter("com.tvbox.desktop.BG_MEDIA_ACT");
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        registerReceiver(mediaActionReceiver, inf, Context.RECEIVER_NOT_EXPORTED);
+                    } else {
+                        registerReceiver(mediaActionReceiver, inf);
+                    }
+                }
+                showBgAudioNotification();
+            } else {
+                releaseBackgroundAudio();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void showBgAudioNotification() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(BG_AUDIO_CH, "后台听剧播放", NotificationManager.IMPORTANCE_LOW);
+                ch.setSound(null, null);
+                nm.createNotificationChannel(ch);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent openPi = PendingIntent.getActivity(this, 10, openIntent, piFlags);
+
+            Intent prevI = new Intent("com.tvbox.desktop.BG_MEDIA_ACT").setPackage(getPackageName()).putExtra("act", "prev");
+            Intent ppI = new Intent("com.tvbox.desktop.BG_MEDIA_ACT").setPackage(getPackageName()).putExtra("act", "playpause");
+            Intent nextI = new Intent("com.tvbox.desktop.BG_MEDIA_ACT").setPackage(getPackageName()).putExtra("act", "next");
+
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, BG_AUDIO_CH)
+                    : new Notification.Builder(this);
+            b.setSmallIcon(android.R.drawable.ic_media_play)
+                    .setContentTitle(bgAudioTitle)
+                    .setContentText("熄屏后台听剧已开启 · 点此返回")
+                    .setContentIntent(openPi)
+                    .setOngoing(true)
+                    .addAction(android.R.drawable.ic_media_previous, "上集", PendingIntent.getBroadcast(this, 11, prevI, piFlags))
+                    .addAction(android.R.drawable.ic_media_pause, "暂停/播", PendingIntent.getBroadcast(this, 12, ppI, piFlags))
+                    .addAction(android.R.drawable.ic_media_next, "下集", PendingIntent.getBroadcast(this, 13, nextI, piFlags));
+            if (mediaSession != null) {
+                b.setStyle(new Notification.MediaStyle().setMediaSession(mediaSession.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
+            }
+            nm.notify(BG_AUDIO_NOTIF_ID, b.build());
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseBackgroundAudio() {
+        bgAudioMode = false;
+        try {
+            if (bgWakeLock != null && bgWakeLock.isHeld()) bgWakeLock.release();
+        } catch (Throwable ignored) {}
+        try {
+            if (mediaSession != null) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+                mediaSession = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (mediaActionReceiver != null) {
+                unregisterReceiver(mediaActionReceiver);
+                mediaActionReceiver = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(BG_AUDIO_NOTIF_ID);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (webView != null && !bgAudioMode) {
+            webView.onPause();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        releaseBackgroundAudio();
         if (webView != null) {
             if (rootLayout != null) rootLayout.removeView(webView);
             webView.destroy();
@@ -578,6 +731,11 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
                 return 0.65f;
             }
+        }
+
+        @JavascriptInterface
+        public void setBackgroundAudio(final boolean enabled, final String title) {
+            runOnUiThread(() -> applyBackgroundAudio(enabled, title));
         }
 
         @JavascriptInterface

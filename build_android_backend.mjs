@@ -585,6 +585,24 @@ window.api = {
       return r.ok ? r.json() : [];
     },
     openFolder: async () => ({ ok: true, dir: 'Android/data/com.tvbox.desktop/files/Download/TVBox' }),
+    stats: async () => {
+      try {
+        const r = await fetch('/api/download/stats');
+        return r.ok ? r.json() : { doneCount: 0, doneBytes: 0, tempBytes: 0, totalBytes: 0 };
+      } catch {
+        return { doneCount: 0, doneBytes: 0, tempBytes: 0, totalBytes: 0 };
+      }
+    },
+    clearCache: async () => {
+      const r = await fetch('/api/download/clear-cache', { method: 'POST' });
+      return r.ok ? r.json() : { ok: false, freed: 0 };
+    },
+    exportFile: async (id) => {
+      const r = await fetch('/api/download/export?id=' + encodeURIComponent(String(id || '')), { method: 'POST' });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || '导出失败');
+      return data;
+    },
     onProgress: (cb) => {
       let alive = true;
       const tick = async () => {
@@ -771,6 +789,205 @@ window.api = {
       a.click();
       a.remove();
       return { ok: true, path: a.download };
+    }
+  },
+  discover: {
+    doubanHot: async (kind = 'tv', start = 0, limit = 18) => {
+      const k = String(kind || 'tv');
+      const cfg = ({
+        tv: { type: 'tv', tag: '热门', rexxar: 'tv_hot' },
+        movie: { type: 'movie', tag: '热门', rexxar: 'movie_showing' },
+        show: { type: 'tv', tag: '综艺', rexxar: 'tv_variety_show' },
+        anime: { type: 'tv', tag: '日本动画', rexxar: 'tv_animation' }
+      })[k] || { type: 'tv', tag: '热门', rexxar: 'tv_hot' };
+      let items = [];
+      try {
+        const u1 = 'https://movie.douban.com/j/search_subjects?type=' + cfg.type + '&tag=' + encodeURIComponent(cfg.tag) + '&sort=recommend&page_limit=' + limit + '&page_start=' + start;
+        const t1 = await fetchText(u1, { timeout: 6.5, headers: { Referer: 'https://movie.douban.com/', Accept: 'application/json' } });
+        const j1 = JSON.parse(t1);
+        if (Array.isArray(j1?.subjects)) {
+          items = j1.subjects.map((s) => ({
+            id: String(s.id || ''),
+            title: String(s.title || '').trim(),
+            rate: String(s.rate || ''),
+            cover: String(s.cover || ''),
+            isNew: Boolean(s.is_new),
+            kind: k
+          })).filter((x) => x.title);
+        }
+      } catch {}
+      if (!items.length) {
+        try {
+          const u2 = 'https://m.douban.com/rexxar/api/v2/subject_collection/' + cfg.rexxar + '/items?start=' + start + '&count=' + limit;
+          const t2 = await fetchText(u2, { timeout: 6.5, headers: { Referer: 'https://m.douban.com/', Accept: 'application/json' } });
+          const j2 = JSON.parse(t2);
+          const arr = Array.isArray(j2?.subject_collection_items) ? j2.subject_collection_items : [];
+          items = arr.map((s) => ({
+            id: String(s.id || ''),
+            title: String(s.title || '').trim(),
+            rate: s.rating?.value ? String(Number(s.rating.value).toFixed(1)) : '',
+            cover: String(s.cover?.url || s.pic?.normal || ''),
+            isNew: false,
+            kind: k
+          })).filter((x) => x.title);
+        } catch {}
+      }
+      return { ok: items.length > 0, kind: k, items };
+    }
+  },
+  mediaLib: {
+    list: async () => {
+      try {
+        const r = await fetch('/_native/store?name=media_libs');
+        if (!r.ok) return [];
+        const arr = await r.json();
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    },
+    save: async (list) => {
+      const clean = (Array.isArray(list) ? list : []).slice(0, 24).map((s) => ({
+        id: String(s.id || ('ml_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))),
+        name: String(s.name || '私人媒体库').trim().slice(0, 60),
+        type: ['alist', 'webdav', 'emby'].includes(s.type) ? s.type : 'alist',
+        url: String(s.url || '').trim().replace(/\\/+$/, ''),
+        username: String(s.username || '').trim(),
+        password: String(s.password || ''),
+        token: String(s.token || '').trim(),
+        rootPath: String(s.rootPath || '/').trim() || '/'
+      })).filter((s) => /^https?:\\/\\//i.test(s.url));
+      await fetch('/_native/store?name=media_libs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(clean) });
+      return clean;
+    },
+    browse: async (id, dirPath = '') => {
+      const list = await globalThis.api.mediaLib.list();
+      const lib = list.find((x) => x.id === id);
+      if (!lib) throw new Error('未找到云盘/媒体库配置');
+      const vidRe = /\\.(mp4|mkv|webm|mov|avi|flv|ts|m4v|m3u8|rmvb|wmv)$/i;
+      if (lib.type === 'alist') {
+        const tp = String(dirPath || lib.rootPath || '/').replace(/\\/{2,}/g, '/') || '/';
+        const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+        if (lib.token) headers.Authorization = lib.token;
+        const r = await callNativeFetchBridge(lib.url + '/api/fs/list', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ path: tp, password: lib.password || '', page: 1, per_page: 200, refresh: false })
+        }, 12000);
+        if (!r || r.status < 200 || r.status >= 300) throw new Error('Alist 请求失败 HTTP ' + (r?.status || 0));
+        const j = JSON.parse(r.body || '{}');
+        if (j.code && j.code !== 200) throw new Error(j.message || ('Alist 错误 ' + j.code));
+        const items = [];
+        for (const it of (j?.data?.content || [])) {
+          const name = String(it.name || '');
+          const fp = (tp === '/' ? '' : tp) + '/' + name;
+          if (it.is_dir) items.push({ name, isDir: true, path: fp, size: 0, thumb: it.thumb || '' });
+          else if (vidRe.test(name)) {
+            const ep = fp.split('/').map((s) => encodeURIComponent(s)).join('/');
+            const playUrl = it.raw_url || (lib.url + '/d' + ep + (it.sign ? '?sign=' + encodeURIComponent(it.sign) : ''));
+            items.push({ name, isDir: false, path: fp, size: Number(it.size) || 0, thumb: it.thumb || '', playUrl });
+          }
+        }
+        items.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, 'zh-CN') : a.isDir ? -1 : 1));
+        return { ok: true, libName: lib.name, type: lib.type, path: tp, items };
+      }
+      if (lib.type === 'emby') {
+        const key = lib.token || lib.password;
+        if (!key) throw new Error('请填写 Emby/Jellyfin API Key');
+        let ep = lib.url + '/Items?api_key=' + encodeURIComponent(key) + '&Fields=Overview,ProductionYear&SortBy=DateCreated,SortName&SortOrder=Descending&Limit=120';
+        ep += dirPath ? ('&ParentId=' + encodeURIComponent(dirPath)) : '&Recursive=true&IncludeItemTypes=Movie,Series';
+        const r = await callNativeFetchBridge(ep, { method: 'GET', headers: { Accept: 'application/json' } }, 12000);
+        if (!r || r.status < 200 || r.status >= 300) throw new Error('Emby/Jellyfin 请求失败 HTTP ' + (r?.status || 0));
+        const j = JSON.parse(r.body || '{}');
+        const items = (j?.Items || []).map((it) => {
+          const isDir = Boolean(it.IsFolder || it.Type === 'Series' || it.Type === 'Season' || it.Type === 'BoxSet');
+          const thumb = it.ImageTags?.Primary ? (lib.url + '/Items/' + encodeURIComponent(it.Id) + '/Images/Primary?maxWidth=400&api_key=' + encodeURIComponent(key)) : '';
+          const playUrl = !isDir ? (lib.url + '/Videos/' + encodeURIComponent(it.Id) + '/stream?static=true&api_key=' + encodeURIComponent(key)) : '';
+          return { name: it.Name || '未命名', isDir, path: String(it.Id || ''), year: it.ProductionYear ? String(it.ProductionYear) : '', size: 0, thumb, playUrl };
+        });
+        return { ok: true, libName: lib.name, type: lib.type, path: dirPath || '/', items };
+      }
+      const baseU = new URL(lib.url + '/');
+      const rel = String(dirPath || lib.rootPath || '/').replace(/^\\/+/, '');
+      const reqU = new URL(rel, baseU).toString();
+      const hdrs = { Depth: '1' };
+      if (lib.username) hdrs.Authorization = 'Basic ' + btoa(unescape(encodeURIComponent(lib.username + ':' + (lib.password || ''))));
+      const r = await callNativeFetchBridge(reqU, { method: 'PROPFIND', headers: hdrs }, 12000);
+      if (!r || (r.status !== 207 && (r.status < 200 || r.status >= 300))) throw new Error('WebDAV 连接失败 HTTP ' + (r?.status || 0));
+      const xml = String(r.body || '');
+      const blocks = xml.match(/<(?:[\\w-]+:)?response\\b[\\s\\S]*?<\\/(?:[\\w-]+:)?response>/gi) || [];
+      const reqNorm = new URL(reqU).pathname.replace(/\\/+$/, '');
+      const items = [];
+      for (const blk of blocks) {
+        const hm = /<(?:[\\w-]+:)?href[^>]*>([^<]+)<\\/(?:[\\w-]+:)?href>/i.exec(blk);
+        if (!hm) continue;
+        let absU;
+        try { absU = new URL(hm[1].trim(), reqU); } catch { continue; }
+        const pNorm = absU.pathname.replace(/\\/+$/, '');
+        if (pNorm === reqNorm) continue;
+        const isDir = /<(?:[\\w-]+:)?collection\\b/i.test(blk) || hm[1].trim().endsWith('/');
+        const name = decodeURIComponent(pNorm.split('/').pop() || '');
+        if (!name || name.startsWith('.')) continue;
+        const sm = /<(?:[\\w-]+:)?getcontentlength[^>]*>(\\d+)<\\/(?:[\\w-]+:)?getcontentlength>/i.exec(blk);
+        const size = sm ? Number(sm[1]) || 0 : 0;
+        const relOut = absU.pathname.startsWith(baseU.pathname) ? '/' + absU.pathname.slice(baseU.pathname.length).replace(/^\\/+/, '') : absU.pathname;
+        if (isDir) items.push({ name, isDir: true, path: relOut, size: 0, thumb: '' });
+        else if (vidRe.test(name)) {
+          const playUrl = location.origin + '/media/webdav?libId=' + encodeURIComponent(lib.id) + '&url=' + encodeURIComponent(absU.toString());
+          items.push({ name, isDir: false, path: relOut, size, thumb: '', playUrl });
+        }
+      }
+      items.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, 'zh-CN') : a.isDir ? -1 : 1));
+      return { ok: true, libName: lib.name, type: lib.type, path: dirPath || '/', items };
+    }
+  },
+  party: {
+    create: async () => {
+      const r = await fetch('/api/party/create', { method: 'POST' });
+      return r.json();
+    },
+    update: async (state) => {
+      const r = await fetch('/api/party/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state || {}) });
+      return r.json();
+    },
+    poll: async (targetUrl, code) => {
+      let raw = String(targetUrl || '').trim();
+      if (!/^https?:\\/\\//i.test(raw)) raw = 'http://' + raw;
+      const parsed = new URL(raw);
+      const h = parsed.hostname.toLowerCase();
+      const isLan = /^10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^192\\.168\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}$/.test(h);
+      if (!isLan) throw new Error('一起看房间仅支持局域网设备');
+      const tok = parsed.searchParams.get('token') || '';
+      const rc = String(code || parsed.searchParams.get('party') || '').trim().toUpperCase();
+      const u = parsed.origin + '/_party/state?code=' + encodeURIComponent(rc) + (tok ? '&token=' + encodeURIComponent(tok) : '');
+      const res = await callNativeFetchBridge(u, { method: 'GET', headers: tok ? { 'X-TVBox-Token': tok } : {} }, 4500);
+      if (!res || res.status < 200 || res.status >= 300) throw new Error('房间同步失败');
+      return JSON.parse(res.body || '{}');
+    },
+    chat: async (targetUrl, code, sender, text) => {
+      if (!targetUrl) {
+        await fetch('/api/party/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sender, text }) });
+        return { ok: true };
+      }
+      let raw = String(targetUrl || '').trim();
+      if (!/^https?:\\/\\//i.test(raw)) raw = 'http://' + raw;
+      const parsed = new URL(raw);
+      const h = parsed.hostname.toLowerCase();
+      const isLan = /^10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^192\\.168\\.\\d{1,3}\\.\\d{1,3}$/.test(h) || /^172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}$/.test(h);
+      if (!isLan) throw new Error('一起看房间仅支持局域网设备');
+      const tok = parsed.searchParams.get('token') || '';
+      const rc = String(code || parsed.searchParams.get('party') || '').trim().toUpperCase();
+      const u = parsed.origin + '/_party/chat?code=' + encodeURIComponent(rc) + (tok ? '&token=' + encodeURIComponent(tok) : '');
+      await callNativeFetchBridge(u, {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'X-TVBox-Token': tok } : {}),
+        body: JSON.stringify({ code: rc, sender, text })
+      }, 4500);
+      return { ok: true };
+    },
+    leave: async () => {
+      await fetch('/api/party/leave', { method: 'POST' });
+      return { ok: true };
     }
   },
   parse: {

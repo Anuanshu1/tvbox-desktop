@@ -83,7 +83,19 @@ const IPC = {
   castDlna: "cast:dlna",
   castHandoff: "cast:handoff",
   appToggleMini: "app:toggle-mini",
-  playerSaveScreenshot: "player:save-screenshot"
+  playerSaveScreenshot: "player:save-screenshot",
+  downloadsStats: "downloads:stats",
+  downloadsClearCache: "downloads:clear-cache",
+  downloadsExport: "downloads:export",
+  discoverDoubanHot: "discover:douban-hot",
+  mediaLibList: "medialib:list",
+  mediaLibSave: "medialib:save",
+  mediaLibBrowse: "medialib:browse",
+  partyCreate: "party:create",
+  partyUpdate: "party:update",
+  partyPoll: "party:poll",
+  partyChat: "party:chat",
+  partyLeave: "party:leave"
 };
 const api = {
   info: () => electron.ipcRenderer.invoke(IPC.appInfo),
@@ -209,11 +221,29 @@ const api = {
     cancel: (id) => electron.ipcRenderer.invoke(IPC.downloadsCancel, id),
     remove: (id, delFile = false) => electron.ipcRenderer.invoke(IPC.downloadsRemove, id, delFile),
     openFolder: (filePath) => electron.ipcRenderer.invoke(IPC.downloadsOpenFolder, filePath),
+    stats: () => electron.ipcRenderer.invoke(IPC.downloadsStats),
+    clearCache: () => electron.ipcRenderer.invoke(IPC.downloadsClearCache),
+    exportFile: (id) => electron.ipcRenderer.invoke(IPC.downloadsExport, id),
     onProgress: (cb) => {
       const listener = (_e, item) => cb(item);
       electron.ipcRenderer.on(IPC.downloadsProgress, listener);
       return () => electron.ipcRenderer.removeListener(IPC.downloadsProgress, listener);
     }
+  },
+  discover: {
+    doubanHot: (kind = "tv", start = 0, limit = 18) => electron.ipcRenderer.invoke(IPC.discoverDoubanHot, kind, start, limit)
+  },
+  mediaLib: {
+    list: () => electron.ipcRenderer.invoke(IPC.mediaLibList),
+    save: (list) => electron.ipcRenderer.invoke(IPC.mediaLibSave, list),
+    browse: (id, dirPath = "") => electron.ipcRenderer.invoke(IPC.mediaLibBrowse, id, dirPath)
+  },
+  party: {
+    create: () => electron.ipcRenderer.invoke(IPC.partyCreate),
+    update: (state) => electron.ipcRenderer.invoke(IPC.partyUpdate, state),
+    poll: (targetUrl, code) => electron.ipcRenderer.invoke(IPC.partyPoll, targetUrl, code),
+    chat: (targetUrl, code, sender, text) => electron.ipcRenderer.invoke(IPC.partyChat, targetUrl, code, sender, text),
+    leave: () => electron.ipcRenderer.invoke(IPC.partyLeave)
   },
   subtitles: {
     search: (query) => electron.ipcRenderer.invoke(IPC.subtitlesSearch, query),
